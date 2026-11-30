@@ -223,3 +223,11 @@ test("device label: readable names, never throws", () => {
   assert.equal(deviceLabel("Mozilla/5.0 (Windows NT 10.0) Chrome/120 Edg/120"), "Edge on Windows");
   assert.equal(deviceLabel(null), "browser on Unknown device");
 });
+
+import { REFUND_LABEL, isOpen, cleanReceipt, parseKes } from "../lib/refunds.ts";
+test("refunds: wording, open states, receipt and amount parsing", () => {
+  assert.equal(REFUND_LABEL.requested, "Waiting for the teacher");
+  assert.deepEqual((["requested", "teacher_approved", "approved", "rejected", "paid"] as const).map(isOpen), [true, true, true, false, false]);
+  assert.equal(cleanReceipt(" qwe1234abc "), "QWE1234ABC"); assert.equal(cleanReceipt("short"), null); assert.equal(cleanReceipt("QWE1234AB!"), null);
+  assert.equal(parseKes("1,200"), 1200); assert.equal(parseKes("KES 450.50"), 450.5); assert.equal(parseKes("0"), null); assert.equal(parseKes("-5"), null); assert.equal(parseKes("4.505"), null); assert.equal(parseKes("abc"), null);
+});

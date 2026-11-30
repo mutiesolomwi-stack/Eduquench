@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireAdminMfa, hasRole } from "@/lib/auth";
 import { admin } from "@/lib/supabase/admin";
-import { linkPayment, flagRefund } from "./actions";
+import { linkPayment, flagRefund, markHeldRefunded } from "./actions";
 
 const eat = new Intl.DateTimeFormat("en-KE", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const WHY: Record<string, string> = { unknown_reference: "Account number not recognised", amount_mismatch: "Amount does not match any fee of the class",
@@ -13,6 +13,8 @@ export default async function Unmatched({ searchParams }: { searchParams: Promis
   if (!hasRole(me, "school_admin", "system_admin")) redirect("/dashboard");
   const { error, done } = await searchParams; const sb = admin();
   const { data } = await sb.rpc("rpc_open_unmatched", { p_actor: me.id });
+  const { data: owedData } = await sb.rpc("rpc_refund_owed", { p_actor: me.id });
+  const owed = (owedData ?? []) as { id: string; receipt: string; amount: number; note: string | null }[];
   const rows = (data ?? []) as { id: string; org_id: string | null; receipt: string; amount: number; reason: string; bill_ref: string | null; class_name: string | null; student_name: string | null; received_at: string }[];
   const orgs = [...new Set(rows.map((r) => r.org_id).filter(Boolean))] as string[];
   const [{ data: plans }, { data: enr }] = orgs.length || hasRole(me, "system_admin") ? await Promise.all([
@@ -28,6 +30,9 @@ export default async function Unmatched({ searchParams }: { searchParams: Promis
       <p className="muted">Money that arrived through the Paybill but could not be matched automatically. Nobody gets access until you match it.</p>
       {done && <p className="badge ok" role="status">{done === "linked" ? "Payment matched and the student was told." : "Marked as needing a refund."}</p>}
       {error && <p className="err card" role="alert">{ERR[error] ?? ERR.failed}</p>}
+      {owed.length > 0 && (<section className="card"><h2>Money to send back</h2>
+        {owed.map((o) => <form key={o.id} action={markHeldRefunded} className="row"><input type="hidden" name="id" value={o.id} /><span>KES {Number(o.amount).toLocaleString("en-KE")} · {o.receipt}{o.note ? ` · ${o.note}` : ""}</span>
+          <span style={{ display: "flex", gap: ".5rem" }}><input name="reference" placeholder="M-Pesa reference" aria-label="M-Pesa reference" required minLength={8} maxLength={20} /><button className="btn" type="submit">Mark sent</button></span></form>)}</section>)}
       {rows.length === 0 && <p className="card muted">Nothing waiting.</p>}
       {rows.map((r) => {
         const myPlans = ((plans ?? []) as unknown as { id: string; org_id: string; name: string; amount: number; class_id: string; classes: { name: string } | null }[]).filter((p) => Number(p.amount) === Number(r.amount) && (!r.org_id || p.org_id === r.org_id));

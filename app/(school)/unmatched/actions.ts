@@ -19,6 +19,12 @@ export async function linkPayment(fd: FormData) {
   redirect("/unmatched?done=linked");
 }
 
+export async function markHeldRefunded(fd: FormData) {
+  const me = await requireAdminMfa();
+  const { error } = await admin().rpc("rpc_unmatched_mark_refunded", { p_actor: me.id, p_id: String(fd.get("id")), p_reference: String(fd.get("reference") ?? "").trim() });
+  redirect(error ? "/unmatched?error=failed" : "/unmatched?done=refund");
+}
+
 export async function flagRefund(fd: FormData) {
   const me = await requireAdminMfa();
   const { error } = await admin().rpc("rpc_mark_unmatched_refund", { p_actor: me.id, p_id: String(fd.get("id")), p_note: String(fd.get("note") ?? "") });
