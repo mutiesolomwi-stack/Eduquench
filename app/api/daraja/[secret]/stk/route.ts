@@ -1,3 +1,4 @@
+import { nudgeStudents } from "@/lib/realtime/server";
 import { NextResponse, type NextRequest } from "next/server";
 import { admin } from "@/lib/supabase/admin";
 import { safeEqual, newLinkToken, newAccessCode, sha256, toBytea } from "@/lib/crypto";
@@ -59,5 +60,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ secret: st
     p_body: `M-Pesa receipt ${cb.receipt}, KES ${cb.amount}. ${same ? pack : "The student has been sent their own access pack."}`, p_critical: true, p_channels: ["email", "push"], p_dedupe: `rcpt:${cb.receipt}` });
   if (!same) await sb.rpc("rpc_notify", { p_user: intentFull.beneficiary_id, p_org: intent.org_id, p_kind: "access.pack", p_title: "Your class access is ready",
     p_body: pack, p_critical: true, p_channels: ["email", "push"], p_dedupe: `pack:${cb.receipt}` });
+  await nudgeStudents([...new Set([intent.payer_id, intentFull.beneficiary_id])], "payment");   // dashboards update at once
   return NextResponse.json(ACK);
 }

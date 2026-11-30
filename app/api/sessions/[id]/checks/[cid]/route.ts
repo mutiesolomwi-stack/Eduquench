@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getMe } from "@/lib/auth";
 import { admin } from "@/lib/supabase/admin";
 import { deviceState } from "@/lib/device";
+import { nudgeSession } from "@/lib/realtime/server";
 
 /** Answer a random check. Verifies owner, device and latency; the result is written only by the server. */
 export async function POST(_: NextRequest, ctx: { params: Promise<{ id: string; cid: string }> }) {
@@ -20,5 +21,6 @@ export async function POST(_: NextRequest, ctx: { params: Promise<{ id: string; 
   const { error } = await sb.from("challenges").update({ answered_at: new Date().toISOString(), passed: true }).eq("id", cid).is("answered_at", null);
   if (error) return NextResponse.json({ error: "failed" }, { status: 500 });
   await sb.rpc("rpc_record_event", { p_session: id, p_student: me.id, p_type: "challenge_answered", p_meta: { challenge: cid } });
+  await nudgeSession(id);
   return NextResponse.json({ ok: true });
 }

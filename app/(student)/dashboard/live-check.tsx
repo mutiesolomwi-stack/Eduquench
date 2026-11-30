@@ -1,24 +1,33 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLiveChannel } from "@/components/use-live-channel";
+import { studentTopic } from "@/lib/realtime/topics";
 
 interface Check { id: string; type: string; expires_at: string }
 
 /** For live sessions: submit the rotating code, send visible-tab heartbeats, and answer random checks.
- *  Polls every 10 s so it works without sockets or push; push and Realtime make delivery faster. */
-export function LiveCheck({ sessionIds }: { sessionIds: string[] }) {
+ *  New checks arrive instantly over Realtime; the 10 s loop (heartbeat) also re-reads checks if the socket is down. */
+export function LiveCheck({ sessionIds, userId }: { sessionIds: string[]; userId: string }) {
   const sid = sessionIds[0];
   const [checks, setChecks] = useState<Check[]>([]); const [msg, setMsg] = useState(""); const [code, setCode] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loadChecks = useCallback(async () => {
+    if (!sid) return;
+    const r = await fetch(`/api/sessions/${sid}/checks`).then((x) => x.json()).catch(() => null);
+    if (r?.checks) setChecks(r.checks);
+  }, [sid]);
+  const live = useLiveChannel(sid ? studentTopic(userId) : null, (ev) => { if (ev === "check") void loadChecks(); });
+  const liveRef = useRef(live); liveRef.current = live;
   useEffect(() => {
     if (!sid) return;
+    let n = 0;
     const tick = async () => {
       if (document.visibilityState === "visible") fetch(`/api/sessions/${sid}/heartbeat`, { method: "POST" }).catch(() => {});
-      const r = await fetch(`/api/sessions/${sid}/checks`).then((x) => x.json()).catch(() => null);
-      if (r?.checks) setChecks(r.checks);
+      if (!liveRef.current || n++ % 3 === 0) await loadChecks();     // connected: re-read every 30 s as a safety net
     };
     tick(); timer.current = setInterval(tick, 10_000);
     return () => { if (timer.current) clearInterval(timer.current); };
-  }, [sid]);
+  }, [sid, loadChecks]);
   if (!sid) return null;
   async function answer(id: string) {
     const r = await fetch(`/api/sessions/${sid}/checks/${id}`, { method: "POST" });

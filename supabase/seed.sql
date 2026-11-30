@@ -15,8 +15,8 @@ begin
       '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
     insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
     values (gen_random_uuid(), u.id, u.id::text, jsonb_build_object('sub', u.id::text, 'email', u.email), 'email', now(), now(), now());
-    insert into public.profiles (id, full_name, phone, email, admission_no, is_minor, guardian_name, guardian_phone)
-    values (u.id, u.name, '+2547' || lpad((10000000 + (abs(hashtext(u.email)) % 89999999))::text, 8, '0'), u.email, 'ADM-' || left(u.id::text, 12), false, null, null);
+    insert into public.profiles (id, full_name, phone, email, admission_no, is_minor, guardian_name, guardian_phone, phone_verified_at)
+    values (u.id, u.name, '+2547' || lpad((10000000 + (abs(hashtext(u.email)) % 89999999))::text, 8, '0'), u.email, 'ADM-' || left(u.id::text, 12), false, null, null, now());
   end loop;
 end $$;
 

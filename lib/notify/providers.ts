@@ -1,6 +1,7 @@
 import "server-only";
 import webpush from "web-push";
 import type { OutboxRow, SendResult } from "./outbox";
+import { sendSmsNow } from "../sms/server";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -35,6 +36,12 @@ export async function sendPush(row: OutboxRow): Promise<SendResult> {
   }
 }
 
+/** SMS rows carry a title and body; with no title (invitations) only the body is sent. */
+export function sendSms(row: OutboxRow): Promise<SendResult> {
+  const title = String(row.payload.title ?? ""), body = String(row.payload.body ?? "");
+  return sendSmsNow(row.recipient, title ? `${title}: ${body}` : body);
+}
+
 export const sendRow = (row: OutboxRow): Promise<SendResult> =>
-  row.channel === "email" ? sendEmail(row) : row.channel === "push" ? sendPush(row)
+  row.channel === "email" ? sendEmail(row) : row.channel === "push" ? sendPush(row) : row.channel === "sms" ? sendSms(row)
   : Promise.resolve({ ok: false, permanent: true, error: `channel ${row.channel} is not enabled in the MVP` });

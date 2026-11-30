@@ -1,0 +1,186 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { sendSmsAt, atUrl } from "../lib/sms/africastalking.ts";
+import { newOtp, hashOtp, cleanOtp, otpMessage } from "../lib/phone/otp.ts";
+import { parseStudentCsv, parseCsv, MAX_IMPORT_ROWS } from "../lib/import/students-csv.ts";
+import { seal, open, keyFromEnv } from "../lib/crypto-box.ts";
+import { signState, verifyState, authUrl, exchangeCode, accessToken, createMeet, ReconnectRequired, type Fetch } from "../lib/google/meet.ts";
+import { broadcastBody, sendBroadcast, studentTopic, sessionTopic } from "../lib/realtime/topics.ts";
+
+const reply = (status: number, body: unknown) => async () => ({ status, ok: status >= 200 && status < 300, json: async () => body });
+const at = { username: "sandbox", apiKey: "k" };
+const recip = (statusCode: number, status = "x") => ({ SMSMessageData: { Recipients: [{ statusCode, status }] } });
+
+// ---------- SMS ----------
+test("sms: success codes 100/101/102", async () => {
+  for (const c of [100, 101, 102]) assert.deepEqual(await sendSmsAt(at, "+254712345678", "hi", reply(201, recip(c))), { ok: true });
+});
+test("sms: request shape and sandbox host", async () => {
+  let seen: { url: string; init: { headers: Record<string, string>; body: string } } | undefined;
+  await sendSmsAt({ ...at, sandbox: true, senderId: "EDUQ" }, "+254712345678", "hello there", async (url, init) => { seen = { url, init }; return { status: 201, ok: true, json: async () => recip(101) }; });
+  assert.equal(seen!.url, atUrl(true)); assert.match(seen!.url, /sandbox/);
+  assert.equal(seen!.init.headers.apiKey, "k");
+  const p = new URLSearchParams(seen!.init.body);
+  assert.equal(p.get("to"), "+254712345678"); assert.equal(p.get("username"), "sandbox"); assert.equal(p.get("from"), "EDUQ"); assert.equal(p.get("message"), "hello there");
+});
+test("sms: bad numbers and blacklisted recipients are permanent, balance and gateway errors retry", async () => {
+  assert.equal((await sendSmsAt(at, "0712345678", "x", reply(201, recip(101)))).ok, false);
+  const bad = await sendSmsAt(at, "+254712345678", "x", reply(201, recip(403, "InvalidPhoneNumber")));
+  assert.equal(bad.ok === false && bad.permanent, true);
+  const bl = await sendSmsAt(at, "+254712345678", "x", reply(201, recip(406)));
+  assert.equal(bl.ok === false && bl.permanent, true);
+  const bal = await sendSmsAt(at, "+254712345678", "x", reply(201, recip(405, "InsufficientBalance")));
+  assert.equal(bal.ok === false && bal.permanent, false);
+  const gw = await sendSmsAt(at, "+254712345678", "x", reply(201, recip(502)));
+  assert.equal(gw.ok === false && gw.permanent, false);
+});
+test("sms: HTTP failures", async () => {
+  const unauth = await sendSmsAt(at, "+254712345678", "x", reply(401, {}));
+  assert.equal(unauth.ok === false && unauth.permanent, false);
+  const rate = await sendSmsAt(at, "+254712345678", "x", reply(429, {}));
+  assert.equal(rate.ok === false && rate.permanent, false);
+  const srv = await sendSmsAt(at, "+254712345678", "x", reply(503, {}));
+  assert.equal(srv.ok === false && srv.permanent, false);
+  const empty = await sendSmsAt(at, "+254712345678", "x", reply(201, { SMSMessageData: { Recipients: [] } }));
+  assert.equal(empty.ok, false);
+  const net = await sendSmsAt(at, "+254712345678", "x", async () => { throw new Error("down"); });
+  assert.equal(net.ok === false && net.permanent, false);
+});
+
+// ---------- OTP ----------
+test("otp: six digits, zero padded, hashes are per user and per code", () => {
+  for (let i = 0; i < 200; i++) assert.match(newOtp(), /^[0-9]{6}$/);
+  const a = hashOtp("u1", "123456", "pep"), b = hashOtp("u2", "123456", "pep"), c = hashOtp("u1", "123457", "pep"), d = hashOtp("u1", "123456", "other");
+  assert.notDeepEqual(a, b); assert.notDeepEqual(a, c); assert.notDeepEqual(a, d); assert.deepEqual(a, hashOtp("u1", "123456", "pep"));
+  assert.match(otpMessage("123456"), /123456/);
+});
+test("otp: input cleaning", () => {
+  assert.equal(cleanOtp(" 123 456 "), "123456"); assert.equal(cleanOtp("123-456"), "123456");
+  assert.equal(cleanOtp("12345"), null); assert.equal(cleanOtp("12345a"), null); assert.equal(cleanOtp("1234567"), null);
+});
+
+// ---------- CSV import ----------
+test("csv: parses quoted fields, semicolons, BOM and CRLF", () => {
+  assert.deepEqual(parseCsv('﻿a,b\r\n"x, y","he said ""hi"""\r\n'), [["a", "b"], ["x, y", 'he said "hi"']]);
+  assert.deepEqual(parseCsv("a;b\n1;2\n"), [["a", "b"], ["1", "2"]]);
+});
+test("csv import: valid rows are normalised", () => {
+  const r = parseStudentCsv("Name,Email,Phone\nAmina Otieno,Amina@X.com,0712 345 678\nJoy Wanjiku,,+254 722 000 111\n");
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.rows.map((x) => [x.name, x.email, x.phone]), [["Amina Otieno", "amina@x.com", "+254712345678"], ["Joy Wanjiku", null, "+254722000111"]]);
+});
+test("csv import: header aliases and column order do not matter", () => {
+  const r = parseStudentCsv("Mobile,Full Name\n0712345678,Peter Kamau\n");
+  assert.equal(r.rows.length, 1); assert.equal(r.rows[0].name, "Peter Kamau");
+});
+test("csv import: each bad line gets a plain message, good lines still import", () => {
+  const r = parseStudentCsv("name,email,phone\nOk One,ok@x.com,\n,none@x.com,\nNo Contact,,\nBad Mail,nope,\nBad Phone,,0612345678\n");
+  assert.deepEqual(r.rows.map((x) => x.name), ["Ok One"]);
+  assert.deepEqual(r.errors.map((e) => e.line), [3, 4, 5, 6]);
+  assert.match(r.errors[1].message, /needs an email or a phone/);
+});
+test("csv import: duplicates by email or phone are dropped and counted", () => {
+  const r = parseStudentCsv("name,email,phone\nA One,a@x.com,0712345678\nA Again,A@X.com,\nB Two,,0712345678\nC Three,c@x.com,\n");
+  assert.equal(r.rows.length, 2); assert.equal(r.duplicates, 2);
+});
+test("csv import: header problems and limits", () => {
+  assert.equal(parseStudentCsv("foo,bar\n1,2\n").errors[0].line, 1);
+  assert.equal(parseStudentCsv("name,email\n").rows.length, 0);
+  const big = "name,email\n" + Array.from({ length: MAX_IMPORT_ROWS + 1 }, (_, i) => `S ${i},s${i}@x.com`).join("\n");
+  assert.match(parseStudentCsv(big).errors[0].message, /Too many/);
+  assert.match(parseStudentCsv("x".repeat(300_000)).errors[0].message, /too large/);
+});
+test("csv import: spreadsheet formulas in names are kept as text, never executed by us", () => {
+  const r = parseStudentCsv('name,email\n"=HYPERLINK(""http://evil"")",e@x.com\n');
+  assert.equal(r.rows[0].name.startsWith("="), true);   // stored as plain text; every export prefixes it (reports/csv.ts)
+});
+
+// ---------- token encryption ----------
+test("crypto box: round trip, tamper, wrong key, wrong owner", () => {
+  const key = randomBytes(32), s = seal("1//refresh-token", key, "user-1");
+  assert.equal(open(s, key, "user-1"), "1//refresh-token");
+  assert.notEqual(seal("1//refresh-token", key, "user-1"), s);                     // fresh IV each time
+  assert.throws(() => open(s, key, "user-2"));
+  assert.throws(() => open(s, randomBytes(32), "user-1"));
+  const parts = s.split("."); parts[3] = Buffer.from("tampered").toString("base64url");
+  assert.throws(() => open(parts.join("."), key, "user-1"));
+  assert.throws(() => open("garbage", key, "user-1"));
+  assert.ok(!s.includes("refresh-token"));
+});
+test("crypto box: key must be 32 bytes", () => {
+  assert.throws(() => keyFromEnv(undefined)); assert.throws(() => keyFromEnv(Buffer.from("short").toString("base64")));
+  assert.equal(keyFromEnv(randomBytes(32).toString("base64")).length, 32);
+});
+
+// ---------- Google ----------
+test("google: state is bound to the user, expires, and cannot be forged", () => {
+  const now = 1_000_000, s = signState("u1", "sec", now);
+  assert.equal(verifyState(s, "u1", "sec", now + 1000), true);
+  assert.equal(verifyState(s, "u2", "sec", now + 1000), false);
+  assert.equal(verifyState(s, "u1", "other", now + 1000), false);
+  assert.equal(verifyState(s, "u1", "sec", now + 11 * 60_000), false);
+  assert.equal(verifyState(s.slice(0, -2) + "xx", "u1", "sec", now + 1000), false);
+  assert.equal(verifyState("junk", "u1", "sec"), false);
+});
+test("google: consent URL asks for offline access and only the calendar events scope", () => {
+  const u = new URL(authUrl("cid", "https://app/cb", "st"));
+  assert.equal(u.searchParams.get("access_type"), "offline"); assert.equal(u.searchParams.get("state"), "st");
+  assert.match(u.searchParams.get("scope")!, /calendar\.events/); assert.doesNotMatch(u.searchParams.get("scope")!, /drive|gmail/);
+});
+test("google: code exchange needs a refresh token and reads the email", async () => {
+  const id = "h." + Buffer.from(JSON.stringify({ email: "t@x.com" })).toString("base64url") + ".s";
+  const ok = await exchangeCode(reply(200, { refresh_token: "r1", id_token: id }) as Fetch, { clientId: "a", clientSecret: "b", redirectUri: "c" }, "code");
+  assert.deepEqual(ok, { refreshToken: "r1", email: "t@x.com" });
+  await assert.rejects(exchangeCode(reply(200, { access_token: "only" }) as Fetch, { clientId: "a", clientSecret: "b", redirectUri: "c" }, "code"), /no_refresh_token/);
+});
+test("google: a revoked grant asks the teacher to reconnect", async () => {
+  await assert.rejects(accessToken(reply(400, { error: "invalid_grant" }) as Fetch, { clientId: "a", clientSecret: "b" }, "r"), ReconnectRequired);
+  assert.equal(await accessToken(reply(200, { access_token: "at" }) as Fetch, { clientId: "a", clientSecret: "b" }, "r"), "at");
+});
+test("google: creates a Meet event with no attendees and returns the link", async () => {
+  let sent: any;
+  const f: Fetch = async (_u, init) => { sent = JSON.parse(init!.body!); return { status: 200, ok: true, json: async () => ({ id: "ev1", hangoutLink: "https://meet.google.com/abc-defg-hij" }) }; };
+  const r = await createMeet(f, "tok", { title: "Maths", startsAt: "2027-02-03T16:00:00+03:00", endsAt: "2027-02-03T17:00:00+03:00", requestId: "req1" });
+  assert.deepEqual(r, { url: "https://meet.google.com/abc-defg-hij", eventId: "ev1" });
+  assert.equal(sent.attendees, undefined); assert.equal(sent.conferenceData.createRequest.conferenceSolutionKey.type, "hangoutsMeet");
+  assert.equal(sent.start.timeZone, "Africa/Nairobi");
+});
+test("google: waits for a pending link, then gives up cleanly", async () => {
+  let calls = 0;
+  const slow: Fetch = async (_u, init) => { calls++; return { status: 200, ok: true, json: async () => (init?.method === "POST" || calls < 3) ? { id: "e" } : { id: "e", conferenceData: { entryPoints: [{ entryPointType: "video", uri: "https://meet.google.com/x-y-z" }] } } }; };
+  assert.equal((await createMeet(slow, "t", { title: "t", startsAt: "a", endsAt: "b", requestId: "r" }, async () => {})).url, "https://meet.google.com/x-y-z");
+  const never: Fetch = async () => ({ status: 200, ok: true, json: async () => ({ id: "e" }) });
+  await assert.rejects(createMeet(never, "t", { title: "t", startsAt: "a", endsAt: "b", requestId: "r" }, async () => {}), /no_meet_link/);
+});
+test("google: error mapping", async () => {
+  const args = { title: "t", startsAt: "a", endsAt: "b", requestId: "r" };
+  await assert.rejects(createMeet(reply(401, {}) as Fetch, "t", args), ReconnectRequired);
+  await assert.rejects(createMeet(reply(403, {}) as Fetch, "t", args), /forbidden/);
+  await assert.rejects(createMeet(reply(500, {}) as Fetch, "t", args), /calendar_500/);
+  const http = await createMeet(async () => ({ status: 200, ok: true, json: async () => ({ id: "e", hangoutLink: "http://insecure" }) }), "t", args, async () => {}).catch((e) => e);
+  assert.match(String(http), /no_meet_link/);
+});
+
+// ---------- realtime ----------
+test("realtime: topics and private broadcast body", () => {
+  assert.equal(studentTopic("u"), "student:u"); assert.equal(sessionTopic("s"), "session:s");
+  const b = broadcastBody([{ topic: "student:u", event: "check", payload: { id: 1 } }]);
+  assert.equal(b.messages[0].private, true);
+});
+test("realtime: sends with the service key and never throws", async () => {
+  let seen: any;
+  assert.equal(await sendBroadcast(async (u, i) => { seen = { u, i }; return { ok: true, status: 202 }; }, "https://p.supabase.co/", "svc", [{ topic: "a", event: "b", payload: {} }]), true);
+  assert.equal(seen.u, "https://p.supabase.co/realtime/v1/api/broadcast"); assert.equal(seen.i.headers.apikey, "svc");
+  assert.equal(await sendBroadcast(async () => { throw new Error("x"); }, "https://p", "k", [{ topic: "a", event: "b", payload: {} }]), false);
+  assert.equal(await sendBroadcast(async () => ({ ok: false, status: 500 }), "https://p", "k", [{ topic: "a", event: "b", payload: {} }]), false);
+  assert.equal(await sendBroadcast(async () => { throw new Error("never called"); }, "https://p", "k", []), true);
+});
+
+import { pickOtp } from "../lib/phone/otp.ts";
+test("otp: test mode is fixed and silent, and can never switch on in production", () => {
+  assert.deepEqual(pickOtp({ OTP_TEST_MODE: "1", NODE_ENV: "development" }), { code: "123456", sendSms: false });
+  assert.equal(pickOtp({ OTP_TEST_MODE: "1", NODE_ENV: "production" }, () => "654321").code, "654321");
+  assert.equal(pickOtp({ OTP_TEST_MODE: "1", NODE_ENV: "production" }, () => "654321").sendSms, true);
+  assert.equal(pickOtp({ NODE_ENV: "development" }, () => "111111").sendSms, true);
+});

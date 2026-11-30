@@ -15,8 +15,9 @@ async function request(formData: FormData) {
   const { data: info } = await sb.rpc("rpc_invitation_org", { p_token_hash: hash });
   const org = (info as { org_id: string } | null)?.org_id;
   if (!org) redirect(`${here}?invalid=1`);
-  const { data: prof } = await sb.from("profiles").select("is_minor").eq("id", me.id).maybeSingle();
+  const { data: prof } = await sb.from("profiles").select("is_minor, phone_verified_at").eq("id", me.id).maybeSingle();
   if (!prof) redirect(`/sign-up?next=${encodeURIComponent(here)}`);
+  if (!prof.phone_verified_at) redirect(`/verify-phone?next=${encodeURIComponent(here)}`);
   if (formData.get("terms") !== "on" || (prof.is_minor && formData.get("guardian") !== "on")) redirect(`${here}?consent=1`);
   await sb.rpc("rpc_record_consent", { p_user: me.id, p_org: org, p_kind: "terms", p_version: TERMS_VERSION });
   if (prof.is_minor) await sb.rpc("rpc_record_consent", { p_user: me.id, p_org: org, p_kind: "guardian", p_version: TERMS_VERSION });

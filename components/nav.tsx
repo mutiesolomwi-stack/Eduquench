@@ -8,7 +8,7 @@ export async function Nav() {
       <div className="wrap">
         <Link href="/">Eduquench</Link>
         <span style={{ display: "flex", gap: "1rem" }}>
-          {me && hasRole(me, "student") && <><Link href="/dashboard">My classes</Link><Link href="/access">Access code</Link></>}
+          {me && hasRole(me, "student") && <><Link href="/dashboard">My classes</Link><Link href="/access">Access code</Link><Link href="/receipt">Paid already?</Link></>}
           {me && <Link href="/notifications">Alerts</Link>}
           {me && hasRole(me, "teacher", "assistant") && <><Link href="/sessions">Sessions</Link><Link href="/classes">Classes</Link><Link href="/approvals">Requests</Link><Link href="/reviews">Reviews</Link><Link href="/reports">Reports</Link></>}
           {me && hasRole(me, "school_admin") && <Link href="/overview">School</Link>}

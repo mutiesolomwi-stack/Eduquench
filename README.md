@@ -18,9 +18,10 @@ Tests: `npm test` (logic, no network) and `npm run test:db` (spins up a throwawa
 | Meeting links hidden from the Data API, single-use join tokens, device binding and approval | `09_gateway_and_rpc.sql` | Postgres tests |
 | Invitations, join-request approval, free-access grants (reason required; late payment system-admin only) | `10_onboarding.sql` | Postgres tests |
 | Sign-up profile rules, guardian consent at enrolment, notification outbox with retries, connection-problem claims, access-link and code redemption, class / fee plan / holiday / timetable setup (skips holidays, EAT, idempotent), session cancel | `11_mvp_additions.sql` | Postgres tests (50+ checks) |
-| Rotating code, challenge planner, Daraja callback checks, credentials, outbox retry rules, CSV, six report builders, PDF, admin-MFA rule | `lib/` | `npm test` (41 tests, no network) |
+| Rotating code, challenge planner, Daraja callback checks, credentials, outbox retry rules, CSV, six report builders, PDF, admin-MFA rule | `lib/` | `npm test` (66 tests, no network) |
 | Join gateway, code, heartbeat, checks, window open/close, override, devices, claims, invitations, exemptions, STK push and callback, reports (CSV and PDF), push subscribe, jobs | `app/api/` | Written; exercised by the Playwright specs, **not yet run** |
 | Pages: sign-up, sign-in, join link with consent, student dashboard (join, pay, live code and checks, claims, push set-up), notifications, access link + QR, access code, classes, class setup (fees, timetable, join link, reports), approvals, reviews (claims and devices), reports, school overview, audit viewer, admin MFA | `app/` | Written, **not yet rendered** |
+| Phone one-time codes (Africa's Talking SMS, hashed codes, 3 per hour, 5 tries, 10 min expiry; joining a class needs a verified phone), pasted M-Pesa SMS lookup (look-up only, never grants access), bulk CSV invitations (500 per file, one shared 14-day link, email or SMS), Google Meet creation (OAuth, encrypted refresh token, no attendees invited), live roster and Realtime Broadcast on private channels | `12_phone_receipts_imports_google_live.sql`, `lib/sms`, `lib/phone`, `lib/import`, `lib/google`, `lib/realtime`, `lib/crypto-box.ts` | Postgres tests (`07_*`) and 25 more Node tests with injected fetch; the live Google, Africa's Talking and Realtime services were NOT called here |
 | End-to-end flows: payment and join, attendance and override, onboarding, security | `tests/e2e/`, `supabase/seed.sql` | Seed validated on Postgres; specs syntax-checked, **not yet run** |
 
 ## Run the browser tests
@@ -31,8 +32,11 @@ npm run e2e
 ```
 Set `DARAJA_CALLBACK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` and the public Supabase variables in `.env.local` first. The flows never call Daraja: they post the callback themselves.
 
+## New settings (see `.env.example`)
+`AT_USERNAME`, `AT_API_KEY` (use `AT_SANDBOX=1` and username `sandbox` to test), `OTP_PEPPER`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENC_KEY`. `OTP_TEST_MODE=1` fixes every code to 123456 for local and browser tests and is ignored in production. In Supabase, turn on Realtime and keep "Allow public access" for channels OFF so only the policies in migration 12 apply. In Google Cloud, enable the Calendar API and add `APP_URL/api/google/callback` as a redirect URI. Meet links made this way may put students in the lobby: the teacher admits them, or sets the meeting to open access in Google.
+
 ## Still not built
-Phone number one-time-code verification (needs the SMS provider decision, PRD question 6); the pasted M-Pesa SMS lookup screen (the parsing helper exists); student-facing device-change request screen (a new browser is registered as pending automatically and shows in the teacher's Reviews); bulk CSV student upload; Google Meet link creation through the teacher's account (links are pasted); Realtime Broadcast (polling every 10 s works now); parent portal, chat, certificates, refunds, SMS and WhatsApp, Excel export and analytics are Phase 2 by design.
+Student-facing device-change request screen (a new browser is registered as pending automatically and shows in the teacher's Reviews); C2B (pay-from-the-M-Pesa-menu) payment ingestion, so a pasted SMS can only look up payments that arrived through the STK callback; parent portal, chat, certificates, refunds, WhatsApp, Excel export and analytics are Phase 2 by design.
 
 ## Known trade-offs
 - The access code and link appear in the beneficiary's own notification and email so they can be used; the database stores only their hashes. Joining still needs the student's own login and registered device.

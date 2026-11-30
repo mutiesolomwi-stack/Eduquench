@@ -19,6 +19,16 @@ test("invitation link: new student signs up, accepts consent, teacher approves, 
   await stu.getByLabel(/Parent or guardian phone/).fill("0711000000");
   await stu.getByRole("button", { name: "Create account" }).click();
 
+  // New in this build: the phone number must be verified first (E2E runs with OTP_TEST_MODE=1, so the code is 123456).
+  await expect(stu).toHaveURL(/verify-phone/);
+  await stu.getByRole("button", { name: "Send me a code" }).click();
+  await expect(stu.getByRole("status")).toContainText("Code sent");
+  await stu.getByLabel("Code from the message").fill("111111");
+  await stu.getByRole("button", { name: "Verify" }).click();
+  await expect(stu.getByRole("alert")).toContainText("not right");
+  await stu.getByLabel("Code from the message").fill("123456");
+  await stu.getByRole("button", { name: "Verify" }).click();
+
   // Without consent the request is refused; with it, it goes through.
   await expect(stu).toHaveURL(/\/join\//);
   await stu.getByRole("button", { name: "Request to join" }).click();

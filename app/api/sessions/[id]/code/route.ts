@@ -4,6 +4,7 @@ import { getMe, mfaBlocked } from "@/lib/auth";
 import { admin } from "@/lib/supabase/admin";
 import { deviceState } from "@/lib/device";
 import { currentCode, matchRound } from "@/lib/attendance/rotating-code";
+import { nudgeSession } from "@/lib/realtime/server";
 import { isSessionStaff, loadSession, tooMany, windowIsOpen } from "@/lib/access";
 
 /** Teacher screen: the current rotating code, derived on the server. */
@@ -37,5 +38,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (dupe?.length) return NextResponse.json({ error: "already_used_this_round" }, { status: 409 });
   const enr = await sb.rpc("rpc_record_event", { p_session: id, p_student: me.id, p_type: "code_submitted", p_meta: { round } });
   if (!enr.data) return NextResponse.json({ error: "not_enrolled" }, { status: 403 });
+  await nudgeSession(id);
   return NextResponse.json({ ok: true });
 }

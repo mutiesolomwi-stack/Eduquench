@@ -33,7 +33,7 @@ async function signUp(formData: FormData) {
     p_user: userId, p_full_name: d.fullName, p_phone: d.phone, p_email: d.email, p_admission: d.admission, p_upi: d.upi ?? null,
     p_is_minor: d.age === "under18", p_guardian_name: d.guardianName ?? null, p_guardian_phone: d.guardianPhone ?? null });
   if (error) redirect(`/sign-up?error=${error.code === "22023" ? "guardian" : "profile"}&next=${encodeURIComponent(next)}`);
-  redirect(hasSession ? next : `/sign-in?check_email=1&next=${encodeURIComponent(next)}`);
+  redirect(hasSession ? `/verify-phone?next=${encodeURIComponent(next)}` : `/sign-in?check_email=1&next=${encodeURIComponent(next)}`);
 }
 
 const MSG: Record<string, string> = { check: "Check the highlighted details: the phone must be a Kenyan mobile number and the password at least 10 characters.",

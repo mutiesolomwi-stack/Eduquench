@@ -45,7 +45,7 @@ export default async function ManageClass({ params, searchParams }: { params: Pr
       <h1>{cls.name}</h1>
       {error && <p className="err card" role="alert">{error === "denied" ? "You don't have permission for that." : "Check the form and try again."}</p>}
       {made && <p className="badge ok" role="status">{made} sessions created (existing slots and holidays are skipped).</p>}
-      <section className="card"><h2>Join link</h2><InviteBox classId={id} /></section>
+      <section className="card"><h2>Join link</h2><InviteBox classId={id} /><p><a href={`/classes/${id}/import`}>Invite many students from a CSV file</a></p></section>
       <section className="card"><h2>Fees</h2>
         {(plans ?? []).map((p) => <div className="row" key={p.id}><span>{p.name} · {p.kind.replace("_", " ")}</span><strong>KES {Number(p.amount).toLocaleString("en-KE")}</strong></div>)}
         <form action={addFee.bind(null, id)}><div className="row" style={{ alignItems: "end" }}>

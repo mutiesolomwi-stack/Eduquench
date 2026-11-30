@@ -16,6 +16,9 @@ begin
   -- redeem needs a profile and consent; the fixture's profile for 06 is a minor, so guardian consent is required too
   ok := false; begin perform public.rpc_redeem_invitation(newbie, h); exception when invalid_parameter_value then ok := true; end;
   perform t.ok(ok, 'redeeming without consent is refused');
+  ok := false; begin perform public.rpc_redeem_invitation(newbie, h); exception when invalid_parameter_value then ok := true; end;
+  perform t.ok(ok, 'redeeming with an unverified phone is refused');
+  update public.profiles set phone_verified_at = now() where id = newbie;
   perform public.rpc_record_consent(newbie, 'a0000000-0000-0000-0000-000000000001', 'terms', 'v1');
   perform public.rpc_record_consent(newbie, 'a0000000-0000-0000-0000-000000000001', 'guardian', 'v1');
   -- redeem: creates a REQUEST only, never an approved enrolment

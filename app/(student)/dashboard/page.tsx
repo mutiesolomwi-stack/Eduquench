@@ -4,6 +4,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { PayButton } from "./pay-button";
 import { LiveCheck } from "./live-check";
 import { PushSetup } from "./push-setup";
+import { LiveRefresh } from "@/components/live-refresh";
 import { ClaimForm } from "./claim-form";
 
 const REASONS: Record<string, string> = {
@@ -38,8 +39,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     <>
       <h1>My classes</h1>
       {join_error && <p className="card err" role="alert">{REASONS[join_error] ?? "You can't join this session right now."}</p>}
+      <LiveRefresh userId={me.id} />
       <PushSetup />
-      <LiveCheck sessionIds={(sessions ?? []).filter((s) => s.status === "live").map((s) => s.id)} />
+      <LiveCheck userId={me.id} sessionIds={(sessions ?? []).filter((s) => s.status === "live").map((s) => s.id)} />
       <section className="card"><div className="row"><h2>Attendance</h2><strong>{pct === null ? "No sessions yet" : `${pct}% overall`}</strong></div></section>
       <section aria-label="Upcoming sessions">
         <h2>Upcoming</h2>

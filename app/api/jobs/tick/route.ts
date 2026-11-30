@@ -4,6 +4,7 @@ import { authorisedJob, denied } from "@/lib/jobs";
 import { notifyMany } from "@/lib/notify/send";
 import { processOutbox, type OutboxRow } from "@/lib/notify/outbox";
 import { sendRow } from "@/lib/notify/providers";
+import { nudgeStudents } from "@/lib/realtime/server";
 
 /** Minute tick: dispatch due checks, expire missed ones, close windows past session end + grace. */
 export async function GET(req: NextRequest) {
@@ -12,13 +13,17 @@ export async function GET(req: NextRequest) {
 
   // 1. Mark due checks as sent (students pick them up by polling, Realtime Broadcast or push).
   const { data: due } = await sb.from("challenges").update({ sent_at: now }).is("sent_at", null).lte("due_at", now).select("id, session_id, enrollment_id, org_id");
+  const nudged: string[] = [];
   for (const c of due ?? []) {
     const { data: e } = await sb.from("enrollments").select("student_id").eq("id", c.enrollment_id).single();
     if (e) {
+      nudged.push(e.student_id);
       await sb.rpc("rpc_record_event", { p_session: c.session_id, p_student: e.student_id, p_type: "challenge_sent", p_meta: { challenge: c.id } });
       await notifyMany([e.student_id], { org: c.org_id, kind: "attendance.check", title: "Quick check", body: "Are you still in class? Open Eduquench and tap I'm here.", channels: ["push"], dedupe: () => `chk:${c.id}` });
     }
   }
+
+  await nudgeStudents([...new Set(nudged)], "check");   // instant delivery to open screens; push covers closed ones
 
   // 2. Expire unanswered checks. A missed check is retried ONCE if the student has been heard from since it was due.
   const { data: late } = await sb.from("challenges").select("id, session_id, enrollment_id, expires_at, retried").is("answered_at", null).is("passed", null).lt("expires_at", now);
