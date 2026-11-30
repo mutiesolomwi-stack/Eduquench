@@ -39,3 +39,10 @@ export async function stkQuery(checkoutRequestId: string): Promise<{ resultCode:
   const j = await r.json();
   return { resultCode: Number(j.ResultCode ?? -1), desc: String(j.ResultDesc ?? j.errorMessage ?? "") };
 }
+
+/** One-off: tells Safaricom where to send Paybill payments (run after deploy, and whenever APP_URL or the secret changes). */
+export async function registerC2bUrls(body: { ShortCode: string; ResponseType: string; ConfirmationURL: string; ValidationURL: string }) {
+  const r = await fetch(`${base()}/mpesa/c2b/v2/registerurl`, { method: "POST", headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok && String(j.ResponseCode ?? "0") === "0", description: String(j.ResponseDescription ?? j.errorMessage ?? "") };
+}

@@ -184,3 +184,42 @@ test("otp: test mode is fixed and silent, and can never switch on in production"
   assert.equal(pickOtp({ OTP_TEST_MODE: "1", NODE_ENV: "production" }, () => "654321").sendSms, true);
   assert.equal(pickOtp({ NODE_ENV: "development" }, () => "111111").sendSms, true);
 });
+
+import { parseC2b, normaliseRef, isPaymentRef, validationResponse, isTrustedSource, urlIsRegistrable, registerUrlBody, CONFIRM_ACK } from "../lib/payments/c2b.ts";
+import { deviceLabel } from "../lib/device-label.ts";
+
+test("c2b: parses a Safaricom confirmation and normalises the typed account number", () => {
+  const p = parseC2b({ TransactionType: "Pay Bill", TransID: "rktqdm7w6s", TransAmount: "450.00", BusinessShortCode: "600638", BillRefNumber: " eq-ab cd23 ", MSISDN: "2547****149" });
+  assert.deepEqual(p, { receipt: "RKTQDM7W6S", amount: 450, ref: "EQABCD23", shortcode: "600638" });
+  assert.equal(isPaymentRef("EQABCD23"), true);
+});
+test("c2b: refuses implausible payloads", () => {
+  for (const b of [null, "x", {}, { TransID: "SHORT", TransAmount: "1" }, { TransID: "RKTQDM7W6S", TransAmount: "0" }, { TransID: "RKTQDM7W6S", TransAmount: "abc" }, { TransID: "RKTQDM7W6S", TransAmount: "-5" }, { TransID: "RKTQDM7W6S", TransAmount: "9999999" }])
+    assert.equal(parseC2b(b), null);
+});
+test("c2b: references exclude look-alike characters and wrong shapes", () => {
+  for (const r of ["EQ0ABCDE", "EQOABCDE", "EQIABCDE", "EQABC", "XXABCDEF", "EQABCDEFG", "eqabcdef"]) assert.equal(isPaymentRef(r), false, r);
+  assert.equal(normaliseRef("eq abc-d2 3"), "EQABCD23");
+});
+test("c2b: validation answers use Safaricom's codes", () => {
+  assert.equal(validationResponse("ok").ResultCode, "0"); assert.equal(validationResponse("bad_account").ResultCode, "C2B00012");
+  assert.equal(validationResponse("bad_amount").ResultCode, "C2B00013"); assert.equal(CONFIRM_ACK.ResultCode, 0);
+});
+test("c2b: trust needs a listed address and our own shortcode", () => {
+  assert.equal(isTrustedSource(true, "174379", "174379"), true);
+  assert.equal(isTrustedSource(false, "174379", "174379"), false);
+  assert.equal(isTrustedSource(true, "999999", "174379"), false);
+  assert.equal(isTrustedSource(true, "", ""), false);
+});
+test("c2b: registration URLs avoid words Safaricom rejects", () => {
+  const b = registerUrlBody("174379", "https://eduquench.vercel.app/", "a1b2c3d4e5f6");
+  assert.equal(b.ConfirmationURL, "https://eduquench.vercel.app/api/daraja/a1b2c3d4e5f6/c2b/confirmation");
+  assert.equal(urlIsRegistrable(b.ConfirmationURL), true); assert.equal(urlIsRegistrable(b.ValidationURL), true);
+  assert.equal(urlIsRegistrable("https://x.app/api/mpesa/confirm"), false); assert.equal(urlIsRegistrable("https://x.app/api/a/sqlz"), false);
+});
+test("device label: readable names, never throws", () => {
+  assert.equal(deviceLabel("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"), "Chrome on Android");
+  assert.equal(deviceLabel("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605 Version/17 Mobile Safari/604"), "Safari on iPhone/iPad");
+  assert.equal(deviceLabel("Mozilla/5.0 (Windows NT 10.0) Chrome/120 Edg/120"), "Edge on Windows");
+  assert.equal(deviceLabel(null), "browser on Unknown device");
+});

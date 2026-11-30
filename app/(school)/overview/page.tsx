@@ -16,6 +16,7 @@ export default async function Overview() {
   return (
     <>
       <h1>School overview</h1>
+      <p><a href="/unmatched">Payments waiting to be matched</a></p>
       <div className="card row"><div><div className="muted">Enrolled students</div><strong>{students ?? 0}</strong></div>
         <div><div className="muted">Collected (KES)</div><strong>{collected.toLocaleString("en-KE")}</strong></div></div>
       <section className="card"><h2>Attendance records by status</h2>

@@ -1,5 +1,6 @@
 import { requireMe } from "@/lib/auth";
 import { supabaseServer } from "@/lib/supabase/server";
+import { admin } from "@/lib/supabase/admin";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { PayButton } from "./pay-button";
 import { LiveCheck } from "./live-check";
@@ -31,6 +32,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const recIds = (records ?? []).map((r) => r.session_id);
   const { data: past } = recIds.length ? await sb.from("sessions").select("id, title, starts_at, ends_at").in("id", recIds) : { data: [] };
   const pastBy = new Map((past ?? []).map((p) => [p.id, p]));
+  const shortcode = process.env.DARAJA_SHORTCODE ?? "";
+  const classIds = [...new Set((plans ?? []).map((p) => p.class_id))];
+  const paybill = shortcode ? (await Promise.all(classIds.map(async (classId) => ({ classId, ref: (await admin().rpc("rpc_get_payment_ref", { p_student: me.id, p_class: classId })).data as string | null })))).filter((b): b is { classId: string; ref: string } => !!b.ref) : [];
   const total = records?.length ?? 0;
   const attended = (records ?? []).filter((r) => ["verified_present", "late", "left_early", "excused"].includes(r.effective_status)).length;
   const pct = total ? Math.round((attended / total) * 100) : null;
@@ -53,6 +57,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </div>
         ))}
       </section>
+      {shortcode && paybill.length > 0 && (
+        <section className="card" aria-label="Pay from the M-Pesa menu">
+          <h2>Pay from the M-Pesa menu</h2>
+          <p className="muted">Lipa na M-Pesa → Pay Bill. Use these exact details. The amount must equal one of the fees below.</p>
+          {paybill.map((b) => <div className="row" key={b.classId}><span>{name.get(b.classId)}</span><span>Business no. <strong>{shortcode}</strong> · Account <strong>{b.ref}</strong></span></div>)}
+          <p className="muted">Paid but no access after a few minutes? <a href="/receipt">Check your payment</a>.</p>
+        </section>)}
       <section aria-label="Fees">
         <h2>Fees</h2>
         {(plans ?? []).map((p) => (
