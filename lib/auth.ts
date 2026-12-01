@@ -26,6 +26,7 @@ export const homeFor = (me: Me): string =>
   me.roles.some((r) => r.role === "system_admin") ? "/audit"
   : me.roles.some((r) => r.role === "school_admin") ? "/overview"
   : me.roles.some((r) => r.role === "teacher" || r.role === "assistant") ? "/sessions"
+  : me.roles.some((r) => r.role === "parent") && !me.roles.some((r) => r.role === "student") ? "/parent"
   : "/dashboard";
 
 export function hasRole(me: Me, ...roles: Role[]) { return me.roles.some((r) => roles.includes(r.role)); }
