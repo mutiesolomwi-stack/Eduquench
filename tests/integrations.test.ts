@@ -231,3 +231,13 @@ test("refunds: wording, open states, receipt and amount parsing", () => {
   assert.equal(cleanReceipt(" qwe1234abc "), "QWE1234ABC"); assert.equal(cleanReceipt("short"), null); assert.equal(cleanReceipt("QWE1234AB!"), null);
   assert.equal(parseKes("1,200"), 1200); assert.equal(parseKes("KES 450.50"), 450.5); assert.equal(parseKes("0"), null); assert.equal(parseKes("-5"), null); assert.equal(parseKes("4.505"), null); assert.equal(parseKes("abc"), null);
 });
+
+import { newCertCode, isCertCode, cleanCertCode } from "../lib/certificates/code.ts";
+test("certificate codes: 12 characters from the safe alphabet, no repeats in a batch, typed input is cleaned", () => {
+  const seen = new Set<string>();
+  for (let i = 0; i < 500; i++) { const c = newCertCode(); assert.ok(isCertCode(c), c); seen.add(c); }
+  assert.equal(seen.size, 500);
+  assert.equal(cleanCertCode(" kq7m-2xw9 ht4p "), "KQ7M2XW9HT4P");
+  assert.equal(isCertCode("KQ7M2XW9HT4"), false);
+  assert.equal(isCertCode("KQ7M2XW9HT40"), false); // 0 is not in the alphabet
+});
