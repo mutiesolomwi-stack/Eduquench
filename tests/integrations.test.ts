@@ -241,3 +241,33 @@ test("certificate codes: 12 characters from the safe alphabet, no repeats in a b
   assert.equal(isCertCode("KQ7M2XW9HT4"), false);
   assert.equal(isCertCode("KQ7M2XW9HT40"), false); // 0 is not in the alphabet
 });
+
+import { toXlsx, xmlText, colName, sheetName } from "../lib/reports/xlsx.ts";
+import { spawnSync } from "node:child_process";
+import { writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+test("xlsx: helpers", () => {
+  assert.equal(colName(0), "A"); assert.equal(colName(25), "Z"); assert.equal(colName(26), "AA"); assert.equal(colName(701), "ZZ"); assert.equal(colName(702), "AAA");
+  assert.equal(xmlText('a<b>&"c"\u0000\u0008'), "a&lt;b&gt;&amp;&quot;c&quot;");
+  assert.equal(sheetName("Late/early [report]: x?"), "Late early  report   x"); assert.equal(sheetName("x".repeat(60)).length, 31); assert.equal(sheetName("///"), "Sheet1");
+});
+test("xlsx: file is a zip with the required parts, and an empty report still builds", () => {
+  const b = toXlsx([], [{ key: "a", header: "A" }]);
+  assert.equal(b.readUInt32LE(0), 0x04034b50); assert.equal(b.readUInt32LE(b.length - 22), 0x06054b50);
+  for (const n of ["[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/styles.xml"]) assert.ok(b.includes(Buffer.from(n)), n);
+});
+test("xlsx: read back with a real spreadsheet reader when one is available (values, text-not-formula, numbers, header, freeze)", (t) => {
+  const have = spawnSync("python3", ["-c", "import openpyxl"]); if (have.status !== 0) return t.skip("openpyxl not installed");
+  const rows = [{ name: "=HYPERLINK(\"http://x\")", adm: "007", n: 42, f: 1.5, u: "Zoë <&> 'q'" }, { name: "Plain", adm: "", n: 0, f: null, u: "line\nbreak" }];
+  const file = join(mkdtempSync(join(tmpdir(), "xl-")), "r.xlsx");
+  writeFileSync(file, toXlsx(rows, [{ key: "name", header: "Name", width: 3 }, { key: "adm", header: "Adm" }, { key: "n", header: "N" }, { key: "f", header: "F" }, { key: "u", header: "U" }], "Late/early"));
+  const py = `import openpyxl,json,sys
+wb=openpyxl.load_workbook(sys.argv[1]);ws=wb.active
+print(json.dumps({"title":ws.title,"rows":[[c.value for c in r] for r in ws.iter_rows()],"types":[ws["A2"].data_type,ws["B2"].data_type,ws["C2"].data_type],"bold":ws["A1"].font.b,"freeze":ws.freeze_panes}))`;
+  const out = spawnSync("python3", ["-c", py, file]); assert.equal(out.status, 0, String(out.stderr));
+  const r = JSON.parse(String(out.stdout));
+  assert.equal(r.title, "Late early");
+  assert.deepEqual(r.rows, [["Name", "Adm", "N", "F", "U"], ["=HYPERLINK(\"http://x\")", "007", 42, 1.5, "Zoë <&> 'q'"], ["Plain", null, 0, null, "line\nbreak"]]);
+  assert.deepEqual(r.types, ["s", "s", "n"]); assert.equal(r.bold, true); assert.equal(r.freeze, "A2");
+});

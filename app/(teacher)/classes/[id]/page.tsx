@@ -39,7 +39,7 @@ export default async function ManageClass({ params, searchParams }: { params: Pr
   const [{ data: plans }, { data: sessions }] = await Promise.all([
     sb.from("fee_plans").select("id, name, kind, amount").eq("class_id", id).eq("active", true),
     sb.from("sessions").select("id, title, starts_at, status").eq("class_id", id).gte("starts_at", new Date(Date.now() - 86400_000).toISOString()).order("starts_at").limit(30)]);
-  const kinds = ["pdf", "csv"];
+  const kinds = ["pdf", "csv", "xlsx"];
   return (
     <>
       <h1>{cls.name}</h1>
@@ -67,7 +67,7 @@ export default async function ManageClass({ params, searchParams }: { params: Pr
           {s.status === "scheduled" && <span style={{ display: "flex", gap: ".5rem" }}><input type="hidden" name="sessionId" value={s.id} /><input name="reason" placeholder="Reason (students are told)" aria-label="Reason for cancelling" /><button className="btn ghost" type="submit">Cancel</button></span>}</form>)}</section>
       <section className="card" id="reports"><h2>Reports</h2>
         {[["attendance", "Attendance sheet"], ["summary", "Student summary"], ["late-early", "Late and early departures"], ["overrides", "Overrides and exceptions"], ["payment-vs-attendance", "Payment versus attendance"], ["payments", "Payments and reconciliation"]].map(([k, label]) =>
-          <div className="row" key={k}><span>{label}</span><span style={{ display: "flex", gap: ".5rem" }}>{kinds.map((f) => <a key={f} className="btn ghost" href={`/api/reports/${k}?classId=${id}&format=${f}`}>{f.toUpperCase()}</a>)}</span></div>)}</section>
+          <div className="row" key={k}><span>{label}</span><span style={{ display: "flex", gap: ".5rem" }}>{kinds.map((f) => <a key={f} className="btn ghost" href={`/api/reports/${k}?classId=${id}&format=${f}`}>{f === "xlsx" ? "Excel" : f.toUpperCase()}</a>)}</span></div>)}</section>
     </>
   );
 }

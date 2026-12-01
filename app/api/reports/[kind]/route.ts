@@ -4,6 +4,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { admin } from "@/lib/supabase/admin";
 import { toCsv } from "@/lib/reports/csv";
 import { tablePdf } from "@/lib/reports/pdf";
+import { toXlsx } from "@/lib/reports/xlsx";
 import * as R from "@/lib/reports/build";
 
 type Col = { key: string; header: string; width: number };
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ kind: strin
   const me = await getMe();
   if (!me || !hasRole(me, "teacher", "assistant", "school_admin", "system_admin")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   if (mfaBlocked(me)) return NextResponse.json({ error: "mfa_required" }, { status: 403 });
-  const spec = COLS[kind]; const classId = req.nextUrl.searchParams.get("classId"); const format = req.nextUrl.searchParams.get("format") === "pdf" ? "pdf" : "csv";
+  const spec = COLS[kind]; const classId = req.nextUrl.searchParams.get("classId"); const f = req.nextUrl.searchParams.get("format"), format = f === "pdf" ? "pdf" : f === "xlsx" ? "xlsx" : "csv";
   if (!spec || !classId || !/^[0-9a-f-]{36}$/i.test(classId)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
   const sb = await supabaseServer();
@@ -61,6 +62,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ kind: strin
   if (format === "pdf") {
     const bytes = await tablePdf({ title: spec.title, subtitle: `${cls.name} · exported ${new Date().toLocaleDateString("en-KE", { timeZone: "Africa/Nairobi" })}`, columns: spec.cols, rows });
     return new NextResponse(Buffer.from(bytes), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${fname}.pdf"`, "Cache-Control": "no-store" } });
+  }
+  if (format === "xlsx") {
+    return new NextResponse(new Uint8Array(toXlsx(rows, spec.cols, spec.title)), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${fname}.xlsx"`, "Cache-Control": "no-store" } });
   }
   return new NextResponse(toCsv(rows, spec.cols.map(({ key, header }) => ({ key, header }))), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${fname}.csv"`, "Cache-Control": "no-store" } });
 }
