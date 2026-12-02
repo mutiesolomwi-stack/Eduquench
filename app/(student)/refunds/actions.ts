@@ -4,6 +4,8 @@ import { requireAdminMfa } from "@/lib/auth";
 import { admin } from "@/lib/supabase/admin";
 import { tooMany } from "@/lib/access";
 import { cleanReceipt, parseKes } from "@/lib/refunds";
+import { b2cConfigured, newConversationId } from "@/lib/payments/b2c";
+import { sendB2c } from "@/lib/payments/daraja-client";
 
 type Row = { id: string; org_id: string; payment_id: string; receipt: string; amount: number; requested_by: string };
 const sb = () => admin();
@@ -75,4 +77,26 @@ export async function markPaid(fd: FormData) {
   const r = await rowFor(me.id, id);
   if (r) await notify([r.requested_by, ...(await parties(r.payment_id))], r.org_id, "refund.paid", "Refund sent", `KES ${r.amount} for M-Pesa ${r.receipt} was sent back to you.`, `rf-paid:${id}`);
   redirect("/refunds?done=paid");
+}
+
+/** Sends the refund by M-Pesa (Daraja B2C). The database claims the refund for one attempt first; the outcome is recorded either way.
+ *  A clear refusal can be retried. A network or server error is held as "unknown": it is never re-sent without an admin checking the statement. */
+export async function payOut(fd: FormData) {
+  const me = await requireAdminMfa(); const id = String(fd.get("id"));
+  if (!b2cConfigured(process.env)) redirect("/refunds?error=nopayout");
+  const conv = newConversationId();
+  const { data, error } = await sb().rpc("rpc_refund_payout_begin", { p_actor: me.id, p_refund: id, p_conversation: conv });
+  if (error) redirect(`/refunds?error=${error.code === "55000" ? "inflight" : fail(error)}`);
+  const job = data as { amount: number; phone: string };
+  let out; try { out = await sendB2c({ conversationId: conv, phone: job.phone, amount: job.amount }); } catch { out = { kind: "uncertain" as const, description: "error" }; }
+  if (out.kind === "refused") { await sb().rpc("rpc_refund_payout_rejected", { p_actor: me.id, p_refund: id, p_reason: out.description }); redirect("/refunds?error=refused"); }
+  if (out.kind === "uncertain") { await sb().rpc("rpc_refund_payout_uncertain", { p_actor: me.id, p_refund: id }); redirect("/refunds?error=uncertain"); }
+  redirect("/refunds?done=sending");
+}
+
+/** After checking the M-Pesa statement and finding nothing was sent, allow the refund to be sent again. */
+export async function resetPayout(fd: FormData) {
+  const me = await requireAdminMfa();
+  const { error } = await sb().rpc("rpc_refund_payout_reset", { p_actor: me.id, p_refund: String(fd.get("id")), p_reason: String(fd.get("reason") ?? "") });
+  redirect(error ? `/refunds?error=${error.code === "22023" ? "invalid" : fail(error)}` : "/refunds?done=reset");
 }

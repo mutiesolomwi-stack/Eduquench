@@ -271,3 +271,45 @@ print(json.dumps({"title":ws.title,"rows":[[c.value for c in r] for r in ws.iter
   assert.deepEqual(r.rows, [["Name", "Adm", "N", "F", "U"], ["=HYPERLINK(\"http://x\")", "007", 42, 1.5, "Zoë <&> 'q'"], ["Plain", null, 0, null, "line\nbreak"]]);
   assert.deepEqual(r.types, ["s", "s", "n"]); assert.equal(r.bold, true); assert.equal(r.freeze, "A2");
 });
+
+import { generateKeyPairSync, privateDecrypt, constants as cc, X509Certificate } from "node:crypto";
+import { securityCredential, b2cConfigured, buildB2cBody, requestB2c, parseB2cResult, parseB2cTimeout, newConversationId } from "../lib/payments/b2c.ts";
+test("b2c: the initiator password is RSA-encrypted for Safaricom's certificate and decrypts only with the private key", () => {
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = publicKey.export({ type: "spki", format: "pem" }) as string;
+  const cred = securityCredential("Sup3r!Secret", pem);
+  assert.notEqual(cred, "Sup3r!Secret"); assert.equal(Buffer.from(cred, "base64").length, 256);
+  assert.equal(privateDecrypt({ key: privateKey, padding: cc.RSA_PKCS1_PADDING }, Buffer.from(cred, "base64")).toString(), "Sup3r!Secret");
+  assert.notEqual(securityCredential("Sup3r!Secret", pem), cred, "padding is randomised");
+  void X509Certificate;
+});
+test("b2c: needs every setting before automatic payout is offered", () => {
+  const all = { DARAJA_B2C_ENABLED: "1", DARAJA_B2C_INITIATOR: "i", DARAJA_B2C_PASSWORD: "p", DARAJA_B2C_CERT: "c", DARAJA_B2C_SHORTCODE: "600000", DARAJA_CALLBACK_SECRET: "s", APP_URL: "https://x.test" };
+  assert.equal(b2cConfigured(all), true);
+  for (const k of Object.keys(all)) assert.equal(b2cConfigured({ ...all, [k]: "" }), false, k);
+  assert.equal(b2cConfigured({ ...all, DARAJA_B2C_ENABLED: "0" }), false);
+});
+test("b2c: request body carries our conversation id and secret callback urls", () => {
+  const id = newConversationId(); assert.match(id, /^[A-Za-z0-9-]{16,64}$/);
+  const b = buildB2cBody({ conversationId: id, initiator: "init", credential: "cred", shortcode: "600000", phone: "254712345678", amount: 499.6, appUrl: "https://x.test/", secret: "sec" });
+  assert.equal(b.OriginatorConversationID, id); assert.equal(b.Amount, 500); assert.equal(b.PartyB, "254712345678"); assert.equal(b.CommandID, "BusinessPayment");
+  assert.equal(b.ResultURL, "https://x.test/api/daraja/sec/b2c/result"); assert.equal(b.QueueTimeOutURL, "https://x.test/api/daraja/sec/b2c/timeout");
+});
+test("b2c: request outcomes are accepted, refused, or uncertain (never retried when unsure)", async () => {
+  const mk = (status: number, body: unknown, throws = false) => async () => { if (throws) throw new Error("net"); return { ok: status < 300, status, json: async () => { if (body === "bad") throw new Error("x"); return body; } }; };
+  assert.deepEqual(await requestB2c(mk(200, { ResponseCode: "0" }), "https://b", "t", {}), { kind: "accepted" });
+  assert.equal((await requestB2c(mk(400, { errorMessage: "Invalid Access Token" }), "https://b", "t", {})).kind, "refused");
+  assert.equal((await requestB2c(mk(200, { ResponseCode: "1", ResponseDescription: "Insufficient" }), "https://b", "t", {})).kind, "refused");
+  assert.equal((await requestB2c(mk(500, { x: 1 }), "https://b", "t", {})).kind, "uncertain");
+  assert.equal((await requestB2c(mk(200, "bad"), "https://b", "t", {})).kind, "uncertain");
+  assert.equal((await requestB2c(mk(0, null, true), "https://b", "t", {})).kind, "uncertain");
+});
+test("b2c: result callback parsing, success and failure, one or many parameters, junk", () => {
+  const ok = { Result: { ResultType: 0, ResultCode: 0, ResultDesc: "The service request is processed successfully.", OriginatorConversationID: "conv-1", ConversationID: "AG_1", TransactionID: "SLK1234567",
+    ResultParameters: { ResultParameter: [{ Key: "TransactionAmount", Value: 500 }, { Key: "TransactionReceipt", Value: "slk1234567" }] } } };
+  assert.deepEqual(parseB2cResult(ok), { conversationId: "conv-1", ok: true, code: "0", desc: "The service request is processed successfully.", receipt: "SLK1234567", amount: 500 });
+  const bad = { Result: { ResultCode: 2001, ResultDesc: "The initiator information is invalid.", OriginatorConversationID: "conv-2" } };
+  assert.deepEqual(parseB2cResult(bad), { conversationId: "conv-2", ok: false, code: "2001", desc: "The initiator information is invalid.", receipt: null, amount: null });
+  assert.equal(parseB2cResult({ Result: { ResultCode: 0 } }), null); assert.equal(parseB2cResult(null), null); assert.equal(parseB2cResult("x"), null); assert.equal(parseB2cResult({}), null);
+  assert.equal(parseB2cTimeout({ Result: { ResultCode: 1, OriginatorConversationID: "conv-3" } }), "conv-3");
+});

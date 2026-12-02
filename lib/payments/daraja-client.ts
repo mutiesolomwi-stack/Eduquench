@@ -1,6 +1,7 @@
 import "server-only";
 import { need } from "../env";
 import { darajaTimestamp, stkPassword } from "./daraja";
+import { buildB2cBody, requestB2c, securityCredential, type B2cRequestOutcome } from "./b2c";
 
 const base = () => (process.env.DARAJA_ENV === "live" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke");
 
@@ -45,4 +46,14 @@ export async function registerC2bUrls(body: { ShortCode: string; ResponseType: s
   const r = await fetch(`${base()}/mpesa/c2b/v2/registerurl`, { method: "POST", headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok && String(j.ResponseCode ?? "0") === "0", description: String(j.ResponseDescription ?? j.errorMessage ?? "") };
+}
+
+/** Starts an automatic refund payout. Returns the outcome class; the caller records it in the database. */
+export async function sendB2c(a: { conversationId: string; phone: string; amount: number }): Promise<B2cRequestOutcome> {
+  const credential = securityCredential(need("DARAJA_B2C_PASSWORD"), need("DARAJA_B2C_CERT").replace(/\\n/g, "\n"));
+  const bearer = await token().catch(() => null);
+  if (!bearer) return { kind: "refused", description: "could not sign in to Daraja" };   // nothing was sent
+  const body = buildB2cBody({ conversationId: a.conversationId, initiator: need("DARAJA_B2C_INITIATOR"), credential, shortcode: need("DARAJA_B2C_SHORTCODE"),
+    phone: a.phone, amount: a.amount, appUrl: need("APP_URL"), secret: need("DARAJA_CALLBACK_SECRET") });
+  return requestB2c((u, init) => fetch(u, { ...init, cache: "no-store" }) as never, base(), bearer, body);
 }
