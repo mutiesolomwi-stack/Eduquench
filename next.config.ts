@@ -13,6 +13,7 @@ const csp = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  experimental: { serverActions: { bodySizeLimit: "4.5mb" } },   // chat attachments are capped at 4 MB
   async headers() {
     return [{
       source: "/(.*)",

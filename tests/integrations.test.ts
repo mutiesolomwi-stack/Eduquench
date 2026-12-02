@@ -313,3 +313,28 @@ test("b2c: result callback parsing, success and failure, one or many parameters,
   assert.equal(parseB2cResult({ Result: { ResultCode: 0 } }), null); assert.equal(parseB2cResult(null), null); assert.equal(parseB2cResult("x"), null); assert.equal(parseB2cResult({}), null);
   assert.equal(parseB2cTimeout({ Result: { ResultCode: 1, OriginatorConversationID: "conv-3" } }), "conv-3");
 });
+
+import { sniffType, safeName, storagePath, extFor, prettySize, MAX_BYTES } from "../lib/files/chat-file.ts";
+test("chat files: type comes from the first bytes, not the name", () => {
+  const b = (...x: number[]) => Uint8Array.from(x);
+  assert.equal(sniffType(b(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0)), "image/png");
+  assert.equal(sniffType(b(0xff, 0xd8, 0xff, 0xe0)), "image/jpeg");
+  assert.equal(sniffType(Buffer.from("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ", "latin1")), "image/webp");
+  assert.equal(sniffType(Buffer.from("%PDF-1.7\n")), "application/pdf");
+  assert.equal(sniffType(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")), null);
+  assert.equal(sniffType(Buffer.from("<html><script>alert(1)</script>")), null);
+  assert.equal(sniffType(Buffer.from("MZ\u0090\u0000")), null);                          // Windows program
+  assert.equal(sniffType(Buffer.from("PK\u0003\u0004")), null);                           // zip / Office
+  assert.equal(sniffType(Buffer.from("GIF89a")), null); assert.equal(sniffType(new Uint8Array()), null);
+  assert.equal(sniffType(Buffer.from("RIFF\u0000\u0000\u0000\u0000WAVEfmt ", "latin1")), null);   // RIFF but not WebP
+  assert.equal(sniffType(Buffer.from("  %PDF-1.7")), null, "the signature must be at the very start");
+});
+test("chat files: names are cleaned and storage paths match the database check", () => {
+  assert.equal(safeName("../../etc/passwd"), "passwd"); assert.equal(safeName("C:\\Users\\me\\notes.pdf"), "notes.pdf");
+  assert.equal(safeName('a"b<c>d|e?.png'), "a b c d e .png"); assert.equal(safeName("  ...hidden.png "), "hidden.png"); assert.equal(safeName(""), "file"); assert.equal(safeName("\u0000\u0007"), "file");
+  assert.equal(safeName("x".repeat(300)).length, 120); assert.equal(safeName("line\nbreak.png"), "line break.png");
+  const org = "a0000000-0000-0000-0000-000000000001", cls = "c0000000-0000-0000-0000-000000000001";
+  for (const m of ["image/png", "image/jpeg", "image/webp", "application/pdf"] as const) assert.match(storagePath(org, cls, m), new RegExp(`^${org}/${cls}/[0-9a-f-]{36}\\.${extFor(m)}$`));
+  assert.notEqual(storagePath(org, cls, "image/png"), storagePath(org, cls, "image/png"));
+  assert.equal(MAX_BYTES, 4194304); assert.equal(prettySize(500), "1 KB"); assert.equal(prettySize(2048), "2 KB"); assert.equal(prettySize(3 * 1024 * 1024), "3.0 MB");
+});
