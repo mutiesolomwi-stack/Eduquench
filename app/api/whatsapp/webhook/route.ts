@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   let body: unknown; try { body = JSON.parse(raw); } catch { return new Response("ok"); }
   for (const digits of parseStops(body)) {
     const { data } = await admin().rpc("rpc_whatsapp_stop", { p_digits: digits });
-    if (Number(data) > 0) await sendWaText((u, i) => fetch(u, i), process.env, digits, "You will no longer get Eduquench messages on WhatsApp. You can turn them back on in Notifications.").catch(() => null);
+    if (Number(data) > 0) await sendWaText((u, i) => fetch(u, i), (process.env as never), digits, "You will no longer get Eduquench messages on WhatsApp. You can turn them back on in Notifications.").catch(() => null);
   }
   return new Response("ok");   // always 200 once signed, so Meta does not keep retrying
 }

@@ -44,7 +44,7 @@ export function sendSms(row: OutboxRow): Promise<SendResult> {
 }
 
 export const sendWhatsApp = (row: OutboxRow): Promise<SendResult> =>
-  sendWaTemplate((u, i) => fetch(u, i), process.env, row.recipient, String(row.payload.title ?? "Eduquench"), String(row.payload.body ?? ""));
+  sendWaTemplate((u, i) => fetch(u, i), (process.env as never), row.recipient, String(row.payload.title ?? "Eduquench"), String(row.payload.body ?? ""));
 
 export const sendRow = (row: OutboxRow): Promise<SendResult> =>
   row.channel === "email" ? sendEmail(row) : row.channel === "push" ? sendPush(row) : row.channel === "sms" ? sendSms(row) : row.channel === "whatsapp" ? sendWhatsApp(row)

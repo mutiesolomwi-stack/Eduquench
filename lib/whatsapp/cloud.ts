@@ -4,7 +4,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  *  Business-started messages must use an approved template; the template has two body parameters: {{1}} title, {{2}} body. */
 
 export const GRAPH = "https://graph.facebook.com/v21.0";
-export interface WaEnv { WHATSAPP_TOKEN?: string; WHATSAPP_PHONE_NUMBER_ID?: string; WHATSAPP_APP_SECRET?: string; WHATSAPP_VERIFY_TOKEN?: string; WHATSAPP_TEMPLATE?: string; WHATSAPP_TEMPLATE_LANG?: string }
+export interface WaEnv {
+  [key: string]: string | undefined; WHATSAPP_TOKEN?: string; WHATSAPP_PHONE_NUMBER_ID?: string; WHATSAPP_APP_SECRET?: string; WHATSAPP_VERIFY_TOKEN?: string; WHATSAPP_TEMPLATE?: string; WHATSAPP_TEMPLATE_LANG?: string }
 export const waConfigured = (e: WaEnv): boolean => !!(e.WHATSAPP_TOKEN && e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY_TOKEN);
 
 /** Template parameters may not hold newlines, tabs or runs of more than four spaces, and have a length limit. */
