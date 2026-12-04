@@ -83,7 +83,7 @@ export async function markPaid(fd: FormData) {
  *  A clear refusal can be retried. A network or server error is held as "unknown": it is never re-sent without an admin checking the statement. */
 export async function payOut(fd: FormData) {
   const me = await requireAdminMfa(); const id = String(fd.get("id"));
-  if (!b2cConfigured(process.env)) redirect("/refunds?error=nopayout");
+  if (!b2cConfigured((process.env as never))) redirect("/refunds?error=nopayout");
   const conv = newConversationId();
   const { data, error } = await sb().rpc("rpc_refund_payout_begin", { p_actor: me.id, p_refund: id, p_conversation: conv });
   if (error) redirect(`/refunds?error=${error.code === "55000" ? "inflight" : fail(error)}`);

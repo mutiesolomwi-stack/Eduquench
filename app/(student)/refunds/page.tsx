@@ -17,7 +17,7 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
   const { data } = await admin().rpc("rpc_refunds_for", { p_actor: me.id });
   const { data: po } = await admin().rpc("rpc_refund_payouts", { p_actor: me.id });
   const payouts = new Map(((po ?? []) as { refund_id: string; payout_state: string; attempts: number; failure: string | null }[]).map((x) => [x.refund_id, x]));
-  const auto = b2cConfigured(process.env);
+  const auto = b2cConfigured((process.env as never));
   const rows = (data ?? []) as Row[]; const staff = hasRole(me, "teacher", "school_admin", "system_admin");
   return (
     <>
@@ -37,8 +37,8 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
       {rows.length === 0 && <p className="card muted">No refunds yet.</p>}
       {rows.map((r) => (
         <section className="card" key={r.id}>
-          <div className="row"><div><strong>KES {Number(r.amount).toLocaleString("en-KE")}</strong> of {Number(r.payment_amount).toLocaleString("en-KE")} · {r.receipt}
-            <div className="muted">{[r.class_name, staff ? r.student_name : null, eat.format(new Date(r.created_at))].filter(Boolean).join(" · ")}</div></div>
+          <div className="row"><div><strong>KES {Number(r.amount).toLocaleString("en-KE")}</strong> of {Number(r.payment_amount).toLocaleString("en-KE")} Â· {r.receipt}
+            <div className="muted">{[r.class_name, staff ? r.student_name : null, eat.format(new Date(r.created_at))].filter(Boolean).join(" Â· ")}</div></div>
             <span className={r.status === "paid" ? "badge ok" : "badge"}>{REFUND_LABEL[r.status]}</span></div>
           <p>{r.reason}</p>{r.note && <p className="muted">Note: {r.note}</p>}
           <p className="muted">{REFUND_HELP[r.status]}</p>
