@@ -9,7 +9,8 @@ export const newConversationId = (): string => randomUUID();   // 36 characters,
 export const securityCredential = (password: string, certPem: string): string =>
   publicEncrypt({ key: certPem, padding: constants.RSA_PKCS1_PADDING }, Buffer.from(password, "utf8")).toString("base64");
 
-export interface B2cEnv { DARAJA_B2C_ENABLED?: string; DARAJA_B2C_INITIATOR?: string; DARAJA_B2C_PASSWORD?: string; DARAJA_B2C_CERT?: string; DARAJA_B2C_SHORTCODE?: string; DARAJA_CALLBACK_SECRET?: string; APP_URL?: string }
+export interface B2cEnv {
+  [key: string]: string | undefined; DARAJA_B2C_ENABLED?: string; DARAJA_B2C_INITIATOR?: string; DARAJA_B2C_PASSWORD?: string; DARAJA_B2C_CERT?: string; DARAJA_B2C_SHORTCODE?: string; DARAJA_CALLBACK_SECRET?: string; APP_URL?: string }
 /** Automatic payout is off unless everything it needs is set. The manual "record the reference" button always works. */
 export const b2cConfigured = (e: B2cEnv): boolean =>
   e.DARAJA_B2C_ENABLED === "1" && !!(e.DARAJA_B2C_INITIATOR && e.DARAJA_B2C_PASSWORD && e.DARAJA_B2C_CERT && e.DARAJA_B2C_SHORTCODE && e.DARAJA_CALLBACK_SECRET && e.APP_URL);
