@@ -26,7 +26,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ secret: st
   if (r.status === "confirmed" && r.student) {
     await sb.rpc("rpc_notify", { p_user: r.student, p_org: r.org, p_kind: "payment.receipt", p_title: "Payment received",
       p_body: `M-Pesa receipt ${p.receipt}, KES ${p.amount}. Access code ${code}. Open ${process.env.APP_URL}/access/${linkToken} to see your QR code.`,
-      p_critical: true, p_channels: ["email", "push"], p_dedupe: `rcpt:${p.receipt}` });
+      p_critical: true, p_channels: ["email", "push", "whatsapp"], p_dedupe: `rcpt:${p.receipt}` });
     await nudgeStudents([r.student], "payment");
   } else if (r.status === "held" && r.student) {
     await sb.rpc("rpc_notify", { p_user: r.student, p_org: r.org, p_kind: "payment.held", p_title: "Payment received, waiting for your school",

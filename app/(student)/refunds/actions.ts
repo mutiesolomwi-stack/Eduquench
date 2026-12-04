@@ -12,7 +12,7 @@ const sb = () => admin();
 
 async function notify(users: (string | null | undefined)[], org: string | null, kind: string, title: string, body: string, dedupe: string) {
   for (const u of [...new Set(users.filter(Boolean) as string[])])
-    await sb().rpc("rpc_notify", { p_user: u, p_org: org, p_kind: kind, p_title: title, p_body: body, p_critical: true, p_channels: ["email", "push"], p_dedupe: `${dedupe}:${u}` });
+    await sb().rpc("rpc_notify", { p_user: u, p_org: org, p_kind: kind, p_title: title, p_body: body, p_critical: true, p_channels: ["email", "push", "whatsapp"], p_dedupe: `${dedupe}:${u}` });
 }
 async function sysAdmins(): Promise<string[]> {
   const { data } = await sb().from("memberships").select("user_id").eq("role", "system_admin").eq("status", "active");
@@ -83,7 +83,7 @@ export async function markPaid(fd: FormData) {
  *  A clear refusal can be retried. A network or server error is held as "unknown": it is never re-sent without an admin checking the statement. */
 export async function payOut(fd: FormData) {
   const me = await requireAdminMfa(); const id = String(fd.get("id"));
-  if (!b2cConfigured((process.env as never))) redirect("/refunds?error=nopayout");
+  if (!b2cConfigured((process.env as Record<string, string | undefined>))) redirect("/refunds?error=nopayout");
   const conv = newConversationId();
   const { data, error } = await sb().rpc("rpc_refund_payout_begin", { p_actor: me.id, p_refund: id, p_conversation: conv });
   if (error) redirect(`/refunds?error=${error.code === "55000" ? "inflight" : fail(error)}`);

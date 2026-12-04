@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ secret: st
     const { data: parties } = await sb.rpc("rpc_refund_parties", { p_conversation: p.conversationId });
     for (const x of (parties ?? []) as { org_id: string; user_id: string; receipt: string; amount: number }[])
       await sb.rpc("rpc_notify", { p_user: x.user_id, p_org: x.org_id, p_kind: "refund.paid", p_title: "Refund sent", p_body: `KES ${x.amount} for M-Pesa ${x.receipt} was sent back by M-Pesa.`,
-        p_critical: true, p_channels: ["email", "push"], p_dedupe: `rf-paid:${p.conversationId}:${x.user_id}` });
+        p_critical: true, p_channels: ["email", "push", "whatsapp"], p_dedupe: `rf-paid:${p.conversationId}:${x.user_id}` });
   }
   return NextResponse.json(B2C_ACK);
 }

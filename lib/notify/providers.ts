@@ -2,6 +2,7 @@ import "server-only";
 import webpush from "web-push";
 import type { OutboxRow, SendResult } from "./outbox";
 import { sendSmsNow } from "../sms/server";
+import { sendWaTemplate } from "../whatsapp/cloud";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -42,6 +43,9 @@ export function sendSms(row: OutboxRow): Promise<SendResult> {
   return sendSmsNow(row.recipient, title ? `${title}: ${body}` : body);
 }
 
+export const sendWhatsApp = (row: OutboxRow): Promise<SendResult> =>
+  sendWaTemplate((u, i) => fetch(u, i), process.env, row.recipient, String(row.payload.title ?? "Eduquench"), String(row.payload.body ?? ""));
+
 export const sendRow = (row: OutboxRow): Promise<SendResult> =>
-  row.channel === "email" ? sendEmail(row) : row.channel === "push" ? sendPush(row) : row.channel === "sms" ? sendSms(row)
+  row.channel === "email" ? sendEmail(row) : row.channel === "push" ? sendPush(row) : row.channel === "sms" ? sendSms(row) : row.channel === "whatsapp" ? sendWhatsApp(row)
   : Promise.resolve({ ok: false, permanent: true, error: `channel ${row.channel} is not enabled in the MVP` });

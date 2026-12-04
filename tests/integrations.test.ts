@@ -338,3 +338,42 @@ test("chat files: names are cleaned and storage paths match the database check",
   assert.notEqual(storagePath(org, cls, "image/png"), storagePath(org, cls, "image/png"));
   assert.equal(MAX_BYTES, 4194304); assert.equal(prettySize(500), "1 KB"); assert.equal(prettySize(2048), "2 KB"); assert.equal(prettySize(3 * 1024 * 1024), "3.0 MB");
 });
+
+// ---------- WhatsApp ----------
+import { cleanParam, buildTemplateBody, postWa, sendWaTemplate, verifySignature, signBody, verifyChallenge, isStop, parseStops, waConfigured } from "../lib/whatsapp/cloud.ts";
+const waErr = (status: number, code?: number) => async () => ({ status, ok: false, json: async () => ({ error: { code } }) });
+test("whatsapp: template body and parameter cleaning", () => {
+  assert.equal(cleanParam("a\nb\tc     d"), "a b c    d"); assert.equal(cleanParam("   "), "-"); assert.equal(cleanParam("x".repeat(2000)).length, 1024);
+  const b = buildTemplateBody("254711000004", "Refund\nsent", "KES 200") as any;
+  assert.equal(b.type, "template"); assert.equal(b.to, "254711000004"); assert.equal(b.template.name, "eduquench_notice");
+  assert.deepEqual(b.template.components[0].parameters.map((p: any) => p.text), ["Refund sent", "KES 200"]);
+});
+test("whatsapp: send outcomes", async () => {
+  const ok = async () => ({ status: 200, ok: true, json: async () => ({}) });
+  assert.deepEqual(await postWa(ok, "1", "t", {}), { ok: true });
+  assert.equal((await postWa(waErr(400, 131026), "1", "t", {}) as any).permanent, true);        // not on WhatsApp
+  assert.equal((await postWa(waErr(400, 132001), "1", "t", {}) as any).permanent, true);        // template missing
+  assert.equal((await postWa(waErr(429), "1", "t", {}) as any).permanent, false);               // rate limit
+  assert.equal((await postWa(waErr(500), "1", "t", {}) as any).permanent, false);
+  assert.equal((await postWa(waErr(401, 190), "1", "t", {}) as any).permanent, false);          // token expired: operator fixes, keep retrying
+  assert.equal((await postWa(async () => { throw new Error("x"); }, "1", "t", {}) as any).permanent, false);
+  assert.equal((await sendWaTemplate(ok, {}, "254711000004", "t", "b") as any).permanent, false); // not configured
+});
+test("whatsapp: webhook signature and handshake", () => {
+  const raw = '{"a":1}', sig = signBody(raw, "s3cret");
+  assert.ok(verifySignature(raw, sig, "s3cret"));
+  assert.ok(!verifySignature(raw + " ", sig, "s3cret")); assert.ok(!verifySignature(raw, sig, "other")); assert.ok(!verifySignature(raw, null, "s3cret"));
+  assert.ok(!verifySignature(raw, "sha256=zz", "s3cret")); assert.ok(!verifySignature(raw, sig, undefined));
+  const q = (o: Record<string, string>) => new URLSearchParams(o);
+  assert.equal(verifyChallenge(q({ "hub.mode": "subscribe", "hub.verify_token": "v", "hub.challenge": "123" }), "v"), "123");
+  assert.equal(verifyChallenge(q({ "hub.mode": "subscribe", "hub.verify_token": "bad", "hub.challenge": "123" }), "v"), null);
+  assert.equal(verifyChallenge(q({ "hub.mode": "subscribe", "hub.verify_token": "v", "hub.challenge": "1" }), undefined), null);
+  assert.ok(!waConfigured({ WHATSAPP_TOKEN: "a" }));
+});
+test("whatsapp: STOP detection", () => {
+  assert.ok(isStop("STOP") && isStop(" stop. ") && isStop("Opt out") && isStop("Acha")); assert.ok(!isStop("please don't stop the class"));
+  const msg = (from: string, type: string, body: string) => ({ from, type, text: { body } });
+  const hook = { entry: [{ changes: [{ value: { messages: [msg("254711000004", "text", "STOP"), msg("254711000005", "text", "hello"), msg("254711000006", "image", "STOP"), msg("254711000004", "text", "stop")] } }] }] };
+  assert.deepEqual(parseStops(hook), ["254711000004"]);
+  assert.deepEqual(parseStops(null), []); assert.deepEqual(parseStops({ entry: "x" }), []); assert.deepEqual(parseStops({ entry: [{}] }), []);
+});

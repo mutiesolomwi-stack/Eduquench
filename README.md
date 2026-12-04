@@ -48,8 +48,11 @@ Set `DARAJA_CALLBACK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` and the public Supabas
 ## Paybill notes
 Enable C2B on the shortcode with Safaricom, then run the register job once after each deploy. Money that cannot be matched (wrong amount, unknown account number, student no longer approved, or a callback from an address not in `SAFARICOM_IPS`) is held, the student is told, and a school admin matches it or flags a refund at `/unmatched`. Payments with an unknown account number can be matched by a system admin only. Safaricom's real C2B payloads and source addresses must be confirmed in the sandbox before go-live.
 
+## WhatsApp notifications (Meta Cloud API)
+Off until `WHATSAPP_*` is set (see `.env.example`). Opt-in only: a person turns it on in Notifications, and only with a verified phone. Changing the phone number switches it off; replying STOP switches it off and is audited. Only payment receipts, held payments and refund updates go out, at most 10 a day per person, as an approved template (`{{1}}: {{2}}`). Access packs, links and codes are never sent on WhatsApp. Webhook: `APP_URL/api/whatsapp/webhook` (subscribe to "messages"); every POST must carry a valid `X-Hub-Signature-256`.
+
 ## Still not built
-WhatsApp (needs a provider and approved message templates) and virus scanning of uploaded files.
+Virus scanning of uploaded files.
 
 ## Known trade-offs
 - Attachments are not virus-scanned. The type check, the 4 MB cap, serving through the app with a sandboxing header and the ban on SVG and Office files reduce the risk, but a school that needs scanning should add it before the bucket is used.
