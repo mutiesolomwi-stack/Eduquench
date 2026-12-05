@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireMe } from "@/lib/auth";
 import { admin } from "@/lib/supabase/admin";
 import { nudgeStudents } from "@/lib/realtime/server";
+import { scanEnabled } from "@/lib/files/scan";
 import { MAX_BYTES, sniffType, safeName, storagePath } from "@/lib/files/chat-file";
 
 const back = (c: string, q = "") => `/chat/${encodeURIComponent(c)}${q}`;
@@ -19,7 +20,7 @@ export async function post(fd: FormData) {
     const { data: org } = await sb.from("classes").select("org_id").eq("id", cls).maybeSingle();
     if (!org) return redirect(back(cls, "?error=denied"));
     const path = storagePath(org.org_id, cls, mime);
-    const { data: reg, error: regErr } = await sb.rpc("rpc_register_file", { p_actor: me.id, p_class: cls, p_name: safeName(file.name), p_mime: mime, p_size: bytes.length, p_path: path });
+    const { data: reg, error: regErr } = await sb.rpc("rpc_register_file", { p_actor: me.id, p_class: cls, p_name: safeName(file.name), p_mime: mime, p_size: bytes.length, p_path: path, p_scan: scanEnabled(process.env) });
     if (regErr) redirect(back(cls, `?error=${regErr.code === "53400" ? "slow" : regErr.message === "muted" ? "muted" : regErr.code === "42501" ? "denied" : "failed"}`));
     const up = await sb.storage.from("chat-files").upload(path, bytes, { contentType: mime, upsert: false });
     if (up.error) { await sb.rpc("rpc_forget_file", { p_id: reg as string }); redirect(back(cls, "?error=failed")); }

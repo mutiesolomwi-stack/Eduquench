@@ -377,3 +377,55 @@ test("whatsapp: STOP detection", () => {
   assert.deepEqual(parseStops(hook), ["254711000004"]);
   assert.deepEqual(parseStops(null), []); assert.deepEqual(parseStops({ entry: "x" }), []); assert.deepEqual(parseStops({ entry: [{}] }), []);
 });
+
+// ---------- Virus scan ----------
+import { scanEnabled, scanStep, verdictFromStats, processScans, sha256Hex, type ScanFile, type ScanStep } from "../lib/files/scan.ts";
+const R = (status: number, body: unknown = {}) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+const stats = (s: object) => ({ data: { attributes: { last_analysis_stats: s, stats: s, status: "completed" } } });
+const bytes = new Uint8Array([1, 2, 3]), load = async () => bytes;
+test("scan: verdict from engine counts", () => {
+  assert.equal(verdictFromStats({ malicious: 0, suspicious: 0, undetected: 60, harmless: 5 }), "clean");
+  assert.equal(verdictFromStats({ malicious: 1, undetected: 60 }), "infected");
+  assert.equal(verdictFromStats({ suspicious: 3, undetected: 60 }), "infected"); assert.equal(verdictFromStats({ suspicious: 2, undetected: 60 }), "clean");
+  assert.equal(verdictFromStats({}), "none"); assert.equal(verdictFromStats(null), "none");
+  assert.ok(!scanEnabled({ VT_API_KEY: "k" }) && !scanEnabled({ FILE_SCAN_ENABLED: "1" }) && scanEnabled({ FILE_SCAN_ENABLED: "1", VT_API_KEY: "k" }));
+});
+test("scan: a known clean or known bad file is judged from its hash without uploading", async () => {
+  const calls: string[] = [];
+  const f = (code: object) => async (u: string, i: { method: string }) => { calls.push(i.method + " " + u.replace(/[0-9a-f]{64}/, "HASH")); return R(200, stats(code)); };
+  assert.deepEqual(await scanStep(f({ undetected: 60 }), "k", { ref: null, name: "a.pdf", load }), { kind: "clean" });
+  assert.match((await scanStep(f({ malicious: 4, undetected: 50 }), "k", { ref: null, name: "a.pdf", load }) as any).detail, /4 engines malicious/);
+  assert.ok(calls.every((c) => c.startsWith("GET ") && c.endsWith("/files/HASH")));
+  assert.equal(sha256Hex(bytes).length, 64);
+});
+test("scan: an unknown file is uploaded, then polled", async () => {
+  const seen: string[] = []; let body: unknown;
+  const f = async (u: string, i: { method: string; body?: unknown; headers: Record<string, string> }) => {
+    seen.push(i.method + " " + u.replace(/[0-9a-f]{64}/, "HASH")); assert.equal(i.headers["x-apikey"], "k");
+    if (u.includes("/files/")) return R(404); body = i.body; return R(200, { data: { id: "an-1" } });
+  };
+  assert.deepEqual(await scanStep(f, "k", { ref: null, name: "weird\n.pdf", load }), { kind: "wait", ref: "an-1" });
+  assert.deepEqual(seen, [`GET https://www.virustotal.com/api/v3/files/HASH`, "POST https://www.virustotal.com/api/v3/files"]); assert.ok(body instanceof FormData);
+  const poll = (st: string, s: object) => async () => R(200, { data: { attributes: { status: st, stats: s } } });
+  assert.deepEqual(await scanStep(poll("queued", {}), "k", { ref: "an-1", name: "a", load }), { kind: "wait" });
+  assert.deepEqual(await scanStep(poll("completed", { undetected: 70 }), "k", { ref: "an-1", name: "a", load }), { kind: "clean" });
+  assert.equal((await scanStep(poll("completed", { malicious: 2 }), "k", { ref: "an-1", name: "a", load }) as any).kind, "infected");
+  assert.equal((await scanStep(poll("completed", {}), "k", { ref: "an-1", name: "a", load }) as any).kind, "retry");   // nobody answered: not clean
+});
+test("scan: failures are retries, never clean", async () => {
+  const kind = async (fn: any, ref: string | null = null, l = load) => (await scanStep(fn, "k", { ref, name: "a", load: l })).kind;
+  assert.equal(await kind(async () => R(429)), "retry"); assert.equal(await kind(async () => R(503)), "retry");
+  assert.equal(await kind(async () => { throw new Error("x"); }), "retry"); assert.equal(await kind(async () => R(401)), "retry");
+  assert.equal(await kind(async () => R(404), "gone"), "retry"); assert.equal(await kind(async () => R(200), null, async () => null), "retry");
+  const up = async (u: string) => (u.includes("/files/") ? R(404) : R(200, { data: {} }));
+  assert.equal(await kind(up), "retry");                                                  // upload answered without an analysis id
+});
+test("scan: the worker records each verdict and one bad file does not stop the rest", async () => {
+  const files: ScanFile[] = ["a", "b", "c", "d"].map((id) => ({ id, path: `p/${id}`, name: id, scan_ref: null, scan_attempts: 0 }));
+  const steps: Record<string, ScanStep | "throw"> = { a: { kind: "clean" }, b: "throw", c: { kind: "wait", ref: "r1" }, d: { kind: "infected", detail: "3 engines" } };
+  const log: string[] = [];
+  const out = await processScans({ list: async () => files, step: async (f) => { const s = steps[f.id]; if (s === "throw") throw new Error("boom"); return s; },
+    setRef: async (id, ref) => { log.push(`ref ${id} ${ref}`); }, report: async (id, v, d) => { log.push(`${id} ${v} ${d}`); }, onInfected: async (f) => { log.push(`delete ${f.id}`); } });
+  assert.deepEqual(out, { checked: 4, clean: 1, infected: 1, waiting: 1, retried: 1 });
+  assert.deepEqual(log, ["a clean null", "b retry boom", "ref c r1", "c wait null", "d infected 3 engines", "delete d"]);
+});

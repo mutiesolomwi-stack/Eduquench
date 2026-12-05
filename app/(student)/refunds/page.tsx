@@ -17,7 +17,7 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
   const { data } = await admin().rpc("rpc_refunds_for", { p_actor: me.id });
   const { data: po } = await admin().rpc("rpc_refund_payouts", { p_actor: me.id });
   const payouts = new Map(((po ?? []) as { refund_id: string; payout_state: string; attempts: number; failure: string | null }[]).map((x) => [x.refund_id, x]));
-  const auto = b2cConfigured((process.env as Record<string, string | undefined>));
+  const auto = b2cConfigured((process.env as never));
   const rows = (data ?? []) as Row[]; const staff = hasRole(me, "teacher", "school_admin", "system_admin");
   return (
     <>

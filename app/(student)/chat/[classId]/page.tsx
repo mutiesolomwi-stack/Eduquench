@@ -21,7 +21,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
   if (!cls) notFound();
   const msgs = (data ?? []) as Msg[];
   const { data: fl } = msgs.length ? await sb.rpc("rpc_class_message_files", { p_actor: me.id, p_class: classId, p_ids: msgs.map((m) => m.id) }) : { data: [] };
-  const files = new Map(((fl ?? []) as { message_id: string; file_id: string; name: string; mime: string; size_bytes: number }[]).map((f) => [f.message_id, f]));
+  const files = new Map(((fl ?? []) as { message_id: string; file_id: string; name: string; mime: string; size_bytes: number; scan_state: string }[]).map((f) => [f.message_id, f]));
   const mod = cls.can_moderate;
   const { data: mutesData } = mod ? await sb.rpc("rpc_class_mutes", { p_actor: me.id, p_class: classId }) : { data: [] };
   const mutes = (mutesData ?? []) as { student_id: string; student_name: string; reason: string }[];
@@ -45,7 +45,7 @@ export default async function Chat({ params, searchParams }: { params: Promise<{
         <section className="card" key={m.id} style={m.kind === "announcement" ? { borderLeft: "4px solid #0B3D91" } : undefined}>
           <div className="row"><span><strong>{m.author_name}</strong>{m.author_is_staff && <span className="badge"> Teacher</span>}{m.kind === "announcement" && <span className="badge"> Announcement</span>}</span><span className="muted">{eat.format(new Date(m.created_at))}</span></div>
           {m.hidden && m.body === null ? <p className="muted">This message was removed by a teacher.</p> : <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.body}{m.hidden && <em className="muted"> (hidden from students: {m.hidden_reason})</em>}</p>}
-          {files.get(m.id) && (() => { const f = files.get(m.id)!; return (<p>{f.mime.startsWith("image/") && <a href={`/api/chat-files/${f.file_id}`}><img src={`/api/chat-files/${f.file_id}`} alt={f.name} loading="lazy" style={{ maxWidth: "100%", maxHeight: 240, display: "block" }} /></a>}<a href={`/api/chat-files/${f.file_id}`}>{f.name}</a> <span className="muted">({prettySize(f.size_bytes)})</span></p>); })()}
+          {files.get(m.id) && (() => { const f = files.get(m.id)!; if (f.scan_state === "pending") return <p className="muted">Checking “{f.name}” for viruses. It will open when the check is done.</p>; if (f.scan_state === "infected") return <p className="muted">A file was removed because a virus scan flagged it.</p>; if (f.scan_state === "error") return <p className="muted">“{f.name}” could not be checked, so it is not available.</p>; return (<p>{f.mime.startsWith("image/") && <a href={`/api/chat-files/${f.file_id}`}><img src={`/api/chat-files/${f.file_id}`} alt={f.name} loading="lazy" style={{ maxWidth: "100%", maxHeight: 240, display: "block" }} /></a>}<a href={`/api/chat-files/${f.file_id}`}>{f.name}</a> <span className="muted">({prettySize(f.size_bytes)})</span></p>); })()}
           {m.can_hide && !m.hidden && (
             <div className="row" style={{ justifyContent: "flex-start", gap: ".5rem" }}>
               <form action={hide} style={{ display: "flex", gap: ".25rem" }}><input type="hidden" name="class" value={classId} /><input type="hidden" name="id" value={m.id} /><input name="reason" placeholder="Reason to hide" aria-label="Reason to hide this message" required /><button className="btn ghost" type="submit">Hide</button></form>
