@@ -416,7 +416,7 @@ test("scan: failures are retries, never clean", async () => {
   const kind = async (fn: any, ref: string | null = null, l = load) => (await scanStep(fn, "k", { ref, name: "a", load: l })).kind;
   assert.equal(await kind(async () => R(429)), "retry"); assert.equal(await kind(async () => R(503)), "retry");
   assert.equal(await kind(async () => { throw new Error("x"); }), "retry"); assert.equal(await kind(async () => R(401)), "retry");
-  assert.equal(await kind(async () => R(404), "gone"), "retry"); assert.equal(await kind(async () => R(200), null, async () => null), "retry");
+  assert.equal(await kind(async () => R(404), "gone"), "retry"); assert.equal(await kind(async () => R(200), null, async () => (null as never), "retry");
   const up = async (u: string) => (u.includes("/files/") ? R(404) : R(200, { data: {} }));
   assert.equal(await kind(up), "retry");                                                  // upload answered without an analysis id
 });
