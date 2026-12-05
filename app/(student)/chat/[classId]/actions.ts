@@ -53,3 +53,9 @@ export async function unmute(fd: FormData) {
   const { error } = await admin().rpc("rpc_unmute_student", { p_actor: me.id, p_class: cls, p_student: String(fd.get("student")) });
   redirect(back(cls, error ? "?error=failed" : ""));
 }
+
+export async function retryScan(fd: FormData) {
+  const me = await requireMe(); const cls = String(fd.get("class"));
+  const { error } = await admin().rpc("rpc_file_scan_retry", { p_actor: me.id, p_file: String(fd.get("file")) });
+  redirect(back(cls, error ? "?error=failed" : ""));
+}
