@@ -26,7 +26,7 @@ export default async function Thread({ params, searchParams }: { params: Promise
       <ChatRefresh userId={me.id} />
       <p><Link href={cls.can_moderate ? `/chat/${classId}/messages` : `/chat/${classId}`}>← Back</Link></p>
       <h1>{who}</h1>
-      <p className="muted">{cls.class_name} · Private. The teachers of this class and the school's administrators can read these messages. Other students cannot.</p>
+      <p className="muted">{cls.class_name} · Private. The teachers of this class and the school's administrators can read these messages, and an administrator opening a thread is recorded. Other students cannot.</p>
       {error && <p className="err card" role="alert">{ERR[error] ?? ERR.failed}</p>}
       {msgs.length === 0 && <p className="card muted">No messages yet.</p>}
       {msgs.map((m) => (

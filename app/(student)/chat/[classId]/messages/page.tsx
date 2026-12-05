@@ -22,7 +22,7 @@ export default async function Messages({ params }: { params: Promise<{ classId: 
       <ChatRefresh userId={me.id} />
       <p><Link href={`/chat/${classId}`}>← {cls.class_name}</Link></p>
       <h1>Private messages</h1>
-      <p className="muted">One thread per student. Any teacher of the class can reply, and the school admin can read them.</p>
+      <p className="muted">One thread per student. Any teacher of the class can reply, and the school admin can read them (each time is recorded).</p>
       {rows.length === 0 && <p className="card muted">No approved students yet.</p>}
       {rows.map((r) => (
         <div className="card row" key={r.student_id}>
