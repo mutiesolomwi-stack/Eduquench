@@ -6,7 +6,7 @@ import { ChatRefresh } from "@/components/chat-refresh";
 import { sendDm } from "../actions";
 
 const eat = new Intl.DateTimeFormat("en-KE", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const ERR: Record<string, string> = { slow: "You are sending messages too fast. Wait a minute.", denied: "You cannot write here.", length: "A message must be 1 to 2000 characters.", failed: "That did not work. Try again." };
+const ERR: Record<string, string> = { blocked: "That message was not sent because it contains a word this school does not allow.", slow: "You are sending messages too fast. Wait a minute.", denied: "You cannot write here.", length: "A message must be 1 to 2000 characters.", failed: "That did not work. Try again." };
 const UUID = /^[0-9a-f-]{36}$/i;
 
 export default async function Thread({ params, searchParams }: { params: Promise<{ classId: string; studentId: string }>; searchParams: Promise<{ error?: string }> }) {

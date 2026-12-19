@@ -7,7 +7,7 @@ import { post, hide, mute, unmute, retryScan } from "./actions";
 import { prettySize } from "@/lib/files/chat-file";
 
 const eat = new Intl.DateTimeFormat("en-KE", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const ERR: Record<string, string> = { slow: "You are sending messages too fast. Wait a minute.", muted: "You cannot post in this class right now. Ask your teacher.", denied: "You cannot post here.",
+const ERR: Record<string, string> = { blocked: "That message was not sent because it contains a word this school does not allow.", slow: "You are sending messages too fast. Wait a minute.", muted: "You cannot post in this class right now. Ask your teacher.", denied: "You cannot post here.",
   length: "A message must be 1 to 2000 characters.", toobig: "That file is too big. The limit is 4 MB.", filetype: "Only pictures (PNG, JPEG, WebP) and PDF files can be attached.", reason: "Give a reason.", failed: "That did not work. Try again." };
 interface Msg { id: string; author_id: string; author_name: string; author_is_staff: boolean; kind: string; body: string | null; created_at: string; hidden: boolean; hidden_reason: string | null; can_hide: boolean }
 

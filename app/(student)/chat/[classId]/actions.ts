@@ -29,7 +29,7 @@ export async function post(fd: FormData) {
   const { error } = await sb.rpc("rpc_post_message", { p_actor: me.id, p_class: cls, p_kind: kind, p_body: String(fd.get("body") ?? ""), p_file: fileId });
   if (error) {
     if (stored && fileId) { await sb.storage.from("chat-files").remove([stored]); await sb.rpc("rpc_forget_file", { p_id: fileId }); }
-    redirect(back(cls, `?error=${error.code === "53400" ? "slow" : error.message === "muted" ? "muted" : error.code === "42501" ? "denied" : error.code === "22023" ? "length" : "failed"}`));
+    redirect(back(cls, `?error=${error.code === "EQ001" ? "blocked" : error.code === "53400" ? "slow" : error.message === "muted" ? "muted" : error.code === "42501" ? "denied" : error.code === "22023" ? "length" : "failed"}`));
   }
   const { data } = await sb.rpc("rpc_class_audience", { p_actor: me.id, p_class: cls });
   await nudgeStudents((data ?? []) as string[], "chat");

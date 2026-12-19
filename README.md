@@ -54,8 +54,14 @@ Off until `WHATSAPP_*` is set (see `.env.example`). Opt-in only: a person turns 
 ## Virus scanning of chat files
 Off until `FILE_SCAN_ENABLED=1` and `VT_API_KEY` are set. Then every new file starts as "pending" and nobody can open it, not even the sender, until a scan (run each minute by `/api/jobs/scan-files`) says clean. A file flagged by one engine as malicious (or three as suspicious) is never served, its bytes are deleted, the sender is told and the event is audited. A file the scanner cannot judge after many tries stays blocked. **Privacy:** VirusTotal shares files it has not seen before with security vendors; the app looks the file's hash up first and uploads only unknown files. Files uploaded before scanning was switched on are not scanned. A teacher or admin can press "Check again" on a file stuck in "error" (audited).
 
+## Blocked words in chat
+School admins keep a word list under "Blocked words". A student message containing a listed word (whole word, any case, up to 40 characters, 200 words per school) is refused in class chat and in private messages, without saying which word. Teachers and admins are never blocked. Changes are audited. It is a basic net: spelling tricks (l33t, spaced letters) get through.
+
+## Platform reconciliation (Google Meet)
+After a Meet lesson made through Eduquench ends, a job (`/api/jobs/reconcile`, every 10 minutes, up to 3 days back) reads who joined from the Google Meet REST API using the teacher's own Google connection. Teachers who connected before this feature must reconnect Google once (new scope `meetings.space.readonly`); they are notified. Participants are matched to students **only by Google account** (the account's email equals the student's Eduquench email, or a Google account the teacher confirmed earlier), never by name. Unmatched participants appear on the session's "Who was in the meeting" page, where the teacher picks the student and can tick "Remember this Google account". A match writes platform join/leave events and raises the record's confidence. Platform data never makes a student present by itself. Differences are flagged (`not_in_meeting`, `short_stay`, `platform_only`) and the record waits as pending review until the teacher marks the flag as checked; nobody is flagged when no participant at all could be matched. Not built: Microsoft Teams and Zoom (same tables, different fetcher).
+
 ## Still not built
-Nothing on the original list. Ideas: keyword filtering in chat, a self-hosted scanner instead of VirusTotal.
+Nothing on the original list. Ideas: Teams and Zoom reports, optional selfie check (sensitive data, needs a consent design), a self-hosted scanner instead of VirusTotal, holding flagged messages for a teacher instead of refusing them.
 
 ## Known trade-offs
 - Attachments are not virus-scanned. The type check, the 4 MB cap, serving through the app with a sandboxing header and the ban on SVG and Office files reduce the risk, but a school that needs scanning should add it before the bucket is used.

@@ -2,7 +2,8 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { admin } from "../supabase/admin";
 import { keyFromEnv, open, seal } from "../crypto-box";
-import { accessToken, createMeet, exchangeCode, type Fetch } from "./meet";
+import { accessToken, createMeet, exchangeCode, ReconnectRequired, type Fetch } from "./meet";
+import { fetchMeetParticipants, lookupEmail, meetingCode, type ReportResult } from "./meet-reports";
 
 const f: Fetch = (url, init) => fetch(url, init);
 export const googleConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.TOKEN_ENC_KEY);
@@ -29,4 +30,20 @@ export async function createMeetFor(userId: string, session: { id: string; title
   const refresh = open(i.token, keyFromEnv(process.env.TOKEN_ENC_KEY), userId);
   const token = await accessToken(f, creds(), refresh);
   return createMeet(f, token, { title: session.title, startsAt: session.starts_at, endsAt: session.ends_at, requestId: randomUUID() });
+}
+
+/** Fetches the participant list of an ended Meet session with the organiser's own Google connection. */
+export async function reportFor(userId: string, session: { meeting_url: string | null; starts_at: string; ends_at: string }): Promise<ReportResult> {
+  const code = meetingCode(session.meeting_url);
+  if (!code) return { kind: "no_data", detail: "not a Google Meet link" };
+  const { data } = await admin().rpc("rpc_get_integration", { p_user: userId, p_provider: "google" });
+  const i = data as { token: string } | null;
+  if (!i) return { kind: "reconnect" };
+  try {
+    const token = await accessToken(f, creds(), open(i.token, keyFromEnv(process.env.TOKEN_ENC_KEY), userId));
+    return await fetchMeetParticipants(f, token, { code, startsAt: session.starts_at, endsAt: session.ends_at, email: (u) => lookupEmail(f, token, u) });
+  } catch (e) {
+    if (e instanceof ReconnectRequired) return { kind: "reconnect" };
+    return { kind: "retry", detail: e instanceof Error ? e.message.slice(0, 100) : "failed" };
+  }
 }

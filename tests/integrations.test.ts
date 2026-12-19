@@ -429,3 +429,57 @@ test("scan: the worker records each verdict and one bad file does not stop the r
   assert.deepEqual(out, { checked: 4, clean: 1, infected: 1, waiting: 1, retried: 1 });
   assert.deepEqual(log, ["a clean null", "b retry boom", "ref c r1", "c wait null", "d infected 3 engines", "delete d"]);
 });
+
+// ---------- Meet participant reports ----------
+import { meetingCode, mergedSeconds, fetchMeetParticipants, lookupEmail, REPORT_SCOPE } from "../lib/google/meet-reports.ts";
+test("meet reports: meeting code and merged seconds", () => {
+  assert.equal(meetingCode("https://meet.google.com/abc-defg-hij"), "abc-defg-hij"); assert.equal(meetingCode("https://meet.google.com/abc-defg-hij?authuser=1"), "abc-defg-hij");
+  assert.equal(meetingCode("https://meet.google.com/lookup/xyz"), null); assert.equal(meetingCode("https://zoom.us/j/123"), null); assert.equal(meetingCode(null), null);
+  assert.equal(mergedSeconds([{ start: "2026-12-01T10:00:00Z", end: "2026-12-01T10:10:00Z" }, { start: "2026-12-01T10:05:00Z", end: "2026-12-01T10:20:00Z" }, { start: "2026-12-01T10:30:00Z", end: "2026-12-01T10:40:00Z" }]), 1800);
+  assert.equal(mergedSeconds([]), 0); assert.equal(mergedSeconds([{ start: "x", end: "y" }, { start: "2026-12-01T10:10:00Z", end: "2026-12-01T10:00:00Z" }]), 0);
+  assert.match(REPORT_SCOPE, /meetings\.space\.readonly$/);
+});
+const meetFake = (routes: Record<string, { status?: number; body?: unknown }>) => async (url: string) => {
+  const key = Object.keys(routes).find((k) => url.includes(k)); const r = key ? routes[key] : { status: 404 };
+  return { status: r.status ?? 200, ok: (r.status ?? 200) < 300, json: async () => r.body ?? {} };
+};
+const win = { startsAt: "2026-12-01T10:00:00Z", endsAt: "2026-12-01T11:00:00Z" };
+test("meet reports: participants with sessions, kinds and pages", async () => {
+  const f = meetFake({
+    "conferenceRecords?": { body: { conferenceRecords: [{ name: "conferenceRecords/r1", startTime: "2026-12-01T09:58:00Z", endTime: "2026-12-01T11:02:00Z" }, { name: "conferenceRecords/old", startTime: "2026-11-20T09:00:00Z", endTime: "2026-11-20T10:00:00Z" }] } },
+    "r1/participants?": { body: { participants: [
+      { name: "conferenceRecords/r1/participants/a", signedinUser: { user: "users/111", displayName: "Amina" } },
+      { name: "conferenceRecords/r1/participants/b", anonymousUser: { displayName: "Guest" } },
+      { name: "conferenceRecords/r1/participants/c", phoneUser: { displayName: "+2547***" } }] } },
+    "participants/a/participantSessions": { body: { participantSessions: [{ startTime: "2026-12-01T10:00:00Z", endTime: "2026-12-01T10:30:00Z" }, { startTime: "2026-12-01T10:20:00Z", endTime: "2026-12-01T11:00:00Z" }] } },
+    "participants/b/participantSessions": { body: { participantSessions: [{ startTime: "2026-12-01T10:00:00Z", endTime: "2026-12-01T10:05:00Z" }] } },
+    "participants/c/participantSessions": { body: { participantSessions: [] } },
+  });
+  const r = await fetchMeetParticipants(f, "tok", { code: "abc-defg-hij", ...win, email: async (u) => (u === "users/111" ? "amina@example.com" : null) });
+  assert.equal(r.kind, "ok"); if (r.kind !== "ok") return;
+  assert.equal(r.participants.length, 2);                                                  // the phone participant had no sessions: skipped
+  const a = r.participants.find((p) => p.kind === "signed_in")!;
+  assert.deepEqual([a.user, a.name, a.email, a.seconds], ["users/111", "Amina", "amina@example.com", 3600]);
+  assert.equal(r.participants.find((p) => p.kind === "anonymous")!.email, null);
+});
+test("meet reports: failure kinds", async () => {
+  const run = (routes: Record<string, { status?: number; body?: unknown }>) => fetchMeetParticipants(meetFake(routes), "t", { code: "abc-defg-hij", ...win }).then((r) => r.kind);
+  assert.equal(await run({ "conferenceRecords?": { status: 403 } }), "reconnect"); assert.equal(await run({ "conferenceRecords?": { status: 401 } }), "reconnect");
+  assert.equal(await run({ "conferenceRecords?": { status: 429 } }), "retry"); assert.equal(await run({ "conferenceRecords?": { status: 503 } }), "retry");
+  assert.equal(await run({ "conferenceRecords?": { body: {} } }), "no_data");
+  assert.equal(await run({ "conferenceRecords?": { body: { conferenceRecords: [{ name: "conferenceRecords/old", startTime: "2026-11-20T09:00:00Z", endTime: "2026-11-20T10:00:00Z" }] } } }), "no_data");
+  assert.equal(await run({ "conferenceRecords?": { body: { conferenceRecords: [{ name: "conferenceRecords/r", startTime: "2026-12-01T10:00:00Z" }] } } }), "retry");   // still running
+  assert.equal(await run({ "conferenceRecords?": { body: { conferenceRecords: [{ name: "conferenceRecords/r", startTime: "2026-12-01T10:00:00Z", endTime: "2026-12-01T11:00:00Z" }] } }, "r/participants?": { status: 500 } }), "retry");
+  assert.equal((await fetchMeetParticipants(async () => { throw new Error("x"); }, "t", { code: "abc-defg-hij", ...win })).kind, "retry");
+});
+test("meet reports: email lookup is best effort and gives up after repeated misses", async () => {
+  assert.equal(await lookupEmail(meetFake({ "people/111": { body: { emailAddresses: [{ value: "B@x.com" }, { value: "A@X.com", metadata: { primary: true } }] } } }), "t", "users/111"), "a@x.com");
+  assert.equal(await lookupEmail(meetFake({ "people/111": { status: 403 } }), "t", "users/111"), null);
+  assert.equal(await lookupEmail(meetFake({}), "t", "users/../x"), null);
+  let calls = 0;
+  const parts = Array.from({ length: 8 }, (_, i) => ({ name: `conferenceRecords/r1/participants/p${i}`, signedinUser: { user: `users/${i}`, displayName: `P${i}` } }));
+  const routes: Record<string, { body: unknown }> = { "conferenceRecords?": { body: { conferenceRecords: [{ name: "conferenceRecords/r1", startTime: "2026-12-01T10:00:00Z", endTime: "2026-12-01T11:00:00Z" }] } }, "r1/participants?": { body: { participants: parts } } };
+  for (let i = 0; i < 8; i++) routes[`participants/p${i}/participantSessions`] = { body: { participantSessions: [{ startTime: "2026-12-01T10:00:00Z", endTime: "2026-12-01T10:30:00Z" }] } };
+  const r = await fetchMeetParticipants(meetFake(routes), "t", { code: "abc-defg-hij", ...win, email: async () => { calls++; return null; } });
+  assert.equal(r.kind, "ok"); assert.equal(calls, 5);                                       // stops asking after five misses in a row
+});

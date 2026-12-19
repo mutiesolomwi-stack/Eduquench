@@ -1,7 +1,10 @@
 /** Google OAuth + Calendar "create a Meet link". Network access is injected; nothing here reads the environment. */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export const SCOPES = "openid email https://www.googleapis.com/auth/calendar.events";
+import { REPORT_SCOPE } from "./meet-reports.ts";
+
+/** calendar.events creates the Meet link; meetings.space.readonly reads who attended afterwards (teachers who connected before must reconnect once). */
+export const SCOPES = `openid email https://www.googleapis.com/auth/calendar.events ${REPORT_SCOPE}`;
 type Res = { status: number; ok: boolean; json: () => Promise<unknown> };
 export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<Res>;
 

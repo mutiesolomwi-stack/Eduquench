@@ -33,7 +33,7 @@ export default async function TeacherSessions({ searchParams }: { searchParams: 
           <div className="row"><div><strong>{s.title}</strong><div className="muted">{eat.format(new Date(s.starts_at))} · {s.status}</div></div></div>
           {g?.connected && ["scheduled", "live"].includes(s.status) && <MeetButton sessionId={s.id} hasLink={hasLink.has(s.id)} />}
           <SessionControls sessionId={s.id} status={s.status} />
-          <p><Link href={`/sessions/${s.id}/live`}>Open live monitor</Link></p>
+          <p><Link href={`/sessions/${s.id}/live`}>Open live monitor</Link>{s.status === "ended" && <> · <Link href={`/sessions/${s.id}/attendees`}>Who was in the meeting</Link></>}</p>
         </section>
       ))}
     </>
